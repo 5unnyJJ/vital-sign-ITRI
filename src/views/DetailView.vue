@@ -210,7 +210,6 @@ const annotLoading = ref(false)
 const annotError = ref('')
 
 // ── Helpers ────────────────────────────────────────────────
-function p2l(n) { return String(n).padStart(2, '0') }
 function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') }
 
 function buildSeries(source, mode) {
@@ -283,7 +282,7 @@ async function loadDetailChart() {
     const dayList = Array.from({ length: days }, (_, i) => {
       const d = new Date(today + 'T00:00:00')
       d.setDate(d.getDate() - (days - 1 - i))
-      return `${d.getFullYear()}-${p2l(d.getMonth() + 1)}-${p2l(d.getDate())}`
+      return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`
     })
 
     const missingDays = dayList.filter(ds => detailDailySummary.value[ds] === undefined)
@@ -534,8 +533,8 @@ async function loadAnnotations() {
       const category = m ? (m[1] || '觀察') : '觀察'
       const text = m ? (m[2] || '') : raw
       const dt = new Date(row.created_at)
-      const dateStr = isNaN(dt.getTime()) ? (row.created_at || '').slice(0, 10) : `${dt.getFullYear()}-${p2l(dt.getMonth() + 1)}-${p2l(dt.getDate())}`
-      const timeStr = isNaN(dt.getTime()) ? (row.created_at || '').slice(11, 16) : `${p2l(dt.getHours())}:${p2l(dt.getMinutes())}`
+      const dateStr = isNaN(dt.getTime()) ? (row.created_at || '').slice(0, 10) : `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`
+      const timeStr = isNaN(dt.getTime()) ? (row.created_at || '').slice(11, 16) : `${p2(dt.getHours())}:${p2(dt.getMinutes())}`
       return { id: row.id, date: dateStr, time: timeStr, category, text }
     })
   } catch (err) {
