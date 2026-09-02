@@ -95,7 +95,7 @@
     <div class="det-notes-card">
       <div class="det-notes-head">
         <span class="det-notes-title">📝 醫護回報紀錄</span>
-        <!-- TODO: implement openAnnotPanel() -->
+        <button class="annot-add-btn" @click="openAnnotCreate">＋ 新增回報</button>
       </div>
       <!-- Annotation list -->
       <div v-if="annotLoading" class="annot-empty" style="padding:20px 0 8px;">讀取回報中…</div>
@@ -111,6 +111,13 @@
             <div class="annot-card-meta">
               <span class="annot-card-time">📅 {{ a.date }} {{ a.time }}</span>
               <span class="annot-card-cat" :class="annotCatClass(a.category)">{{ a.category }}</span>
+              <span class="annot-card-sev" :class="'sev-' + a.severity">{{ annotSevLabel(a.severity) }}</span>
+              <span class="annot-card-author">{{ a.reporter || '未署名' }}</span>
+              <span v-if="a.edited" class="annot-card-edited">已編輯</span>
+            </div>
+            <div v-if="canEditAnnot(a)" class="annot-card-actions">
+              <button class="annot-icon-btn" title="編輯" @click="openAnnotEdit(a)">✏️</button>
+              <button class="annot-icon-btn danger" title="刪除" @click="confirmDeleteAnnot(a)">🗑</button>
             </div>
           </div>
           <div class="annot-card-text">{{ a.text }}</div>
@@ -140,12 +147,82 @@
       </div>
     </div>
   </div>
+
+  <!-- 醫護回報 新增／編輯 Modal -->
+  <div v-if="annotModalOpen" class="annot-overlay" @click.self="closeAnnotModal">
+    <div class="annot-panel">
+      <div class="annot-panel-head">
+        <span class="annot-panel-title">{{ annotEditingId ? '✏️ 編輯回報' : '＋ 新增回報' }}</span>
+        <button class="det-cal-close" @click="closeAnnotModal">✕</button>
+      </div>
+
+      <label class="annot-field-label">分類</label>
+      <div class="annot-cat-btns">
+        <button
+          v-for="c in ANNOT_CATEGORIES"
+          :key="c"
+          class="annot-cat-btn"
+          :class="{ active: annotForm.category === c }"
+          @click="annotForm.category = c"
+        >{{ c }}</button>
+      </div>
+
+      <label class="annot-field-label">嚴重度</label>
+      <div class="annot-cat-btns">
+        <button
+          v-for="s in ANNOT_SEVERITIES"
+          :key="s.value"
+          class="annot-cat-btn"
+          :class="{ active: annotForm.severity === s.value }"
+          @click="annotForm.severity = s.value"
+        >{{ s.label }}</button>
+      </div>
+
+      <label class="annot-field-label">內容</label>
+      <textarea
+        class="annot-textarea"
+        v-model="annotForm.text"
+        rows="5"
+        maxlength="1000"
+        placeholder="請描述觀察到的狀況…"
+      ></textarea>
+      <div class="annot-counter">{{ annotForm.text.length }} / 1000</div>
+
+      <div v-if="annotSaveError" class="annot-save-error">{{ annotSaveError }}</div>
+
+      <div class="annot-panel-actions">
+        <button class="annot-btn-cancel" @click="closeAnnotModal" :disabled="annotSaving">取消</button>
+        <button class="annot-btn-save" @click="saveAnnot" :disabled="annotSaving || !annotForm.text.trim()">
+          {{ annotSaving ? '儲存中…' : '儲存' }}
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 刪除確認 -->
+  <div v-if="annotDeleteTarget" class="annot-overlay" @click.self="annotDeleteTarget = null">
+    <div class="annot-panel annot-panel-sm">
+      <div class="annot-panel-title" style="margin-bottom:10px;">確認刪除這則回報？</div>
+      <div class="annot-del-preview">
+        <span class="annot-card-cat" :class="annotCatClass(annotDeleteTarget.category)">{{ annotDeleteTarget.category }}</span>
+        <div class="annot-card-text" style="margin-top:6px;">{{ annotDeleteTarget.text }}</div>
+      </div>
+      <div class="annot-save-error" v-if="annotSaveError">{{ annotSaveError }}</div>
+      <div class="annot-panel-actions">
+        <button class="annot-btn-cancel" @click="annotDeleteTarget = null" :disabled="annotSaving">取消</button>
+        <button class="annot-btn-danger" @click="doDeleteAnnot" :disabled="annotSaving">
+          {{ annotSaving ? '刪除中…' : '確定刪除' }}
+        </button>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useNavStore } from '@/stores/nav.js'
+import { useAuthStore } from '@/stores/auth.js'
 import { useDetailStore } from '@/stores/detail.js'
 import { useDashboardStore } from '@/stores/dashboard.js'
 import { useOverviewStore } from '@/stores/overview.js'
@@ -157,6 +234,7 @@ import { p2, todayStr, monthStr } from '@/utils/format.js'
 const route = useRoute()
 const router = useRouter()
 const navStore = useNavStore()
+const authStore = useAuthStore()
 const detailStore = useDetailStore()
 const dashStore = useDashboardStore()
 const overviewStore = useOverviewStore()
@@ -208,6 +286,20 @@ const syncing = ref(false)
 const annotations = ref([])
 const annotLoading = ref(false)
 const annotError = ref('')
+
+const ANNOT_CATEGORIES = ['觀察', '裝置誤判', '裝置中斷']
+/* severity 為 NOT NULL 且 CHECK 1..3 */
+const ANNOT_SEVERITIES = [
+  { value: 1, label: '低' },
+  { value: 2, label: '中' },
+  { value: 3, label: '高' },
+]
+const annotModalOpen = ref(false)
+const annotEditingId = ref(null)
+const annotForm = ref({ category: '觀察', severity: 1, text: '' })
+const annotSaving = ref(false)
+const annotSaveError = ref('')
+const annotDeleteTarget = ref(null)
 
 // ── Helpers ────────────────────────────────────────────────
 function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') }
@@ -509,10 +601,123 @@ function goDashboardMonth() {
   router.push('/dashboard')
 }
 
+function annotSevLabel(v) {
+  return ANNOT_SEVERITIES.find(s => s.value === v)?.label ?? '—'
+}
+
 function annotCatClass(cat) {
   if (cat === '裝置誤判') return 'cat-誤判'
   if (cat === '裝置中斷') return 'cat-中斷'
   return ''
+}
+
+// ── 醫護回報 CRUD ──────────────────────────────────────────
+/* reporter 由欄位 default auth.jwt()->>'email' 帶入。舊資料若為 NULL，
+   依 RLS 政策無人可改，因此只對「自己寫的」顯示編輯／刪除按鈕。 */
+function canEditAnnot(a) {
+  return !!a.reporter && a.reporter === authStore.userEmail
+}
+
+function openAnnotCreate() {
+  annotEditingId.value = null
+  annotForm.value = { category: '觀察', severity: 1, text: '' }
+  annotSaveError.value = ''
+  annotModalOpen.value = true
+}
+
+function openAnnotEdit(a) {
+  annotEditingId.value = a.id
+  annotForm.value = { category: a.category || '觀察', severity: a.severity ?? 1, text: a.text || '' }
+  annotSaveError.value = ''
+  annotModalOpen.value = true
+}
+
+function closeAnnotModal() {
+  if (annotSaving.value) return
+  annotModalOpen.value = false
+  annotEditingId.value = null
+  annotSaveError.value = ''
+}
+
+async function saveAnnot() {
+  const text = annotForm.value.text.trim()
+  if (!text) return
+  if (!navStore.currentTable || !memberId.value) {
+    annotSaveError.value = '缺少機構或會員資訊，無法儲存'
+    return
+  }
+  annotSaving.value = true
+  annotSaveError.value = ''
+  try {
+    if (annotEditingId.value) {
+      const { error } = await sb.from('nurse_reports')
+        .update({
+          content:  text,
+          category: annotForm.value.category,
+          severity: annotForm.value.severity,
+        })
+        .eq('id', annotEditingId.value)
+      if (error) throw error
+    } else {
+      // reporter 不送 —— 由欄位 default auth.jwt()->>'email' 帶入，避免前後端不一致
+      const { error } = await sb.from('nurse_reports').insert({
+        table_name: navStore.currentTable,
+        member_id:  memberId.value,
+        content:    text,
+        category:   annotForm.value.category,
+        severity:   annotForm.value.severity,
+      })
+      if (error) throw error
+    }
+    annotModalOpen.value = false
+    annotEditingId.value = null
+    await loadAnnotations()
+  } catch (err) {
+    annotSaveError.value = annotWriteError(err)
+  } finally {
+    annotSaving.value = false
+  }
+}
+
+function confirmDeleteAnnot(a) {
+  annotSaveError.value = ''
+  annotDeleteTarget.value = a
+}
+
+async function doDeleteAnnot() {
+  const target = annotDeleteTarget.value
+  if (!target) return
+  annotSaving.value = true
+  annotSaveError.value = ''
+  try {
+    const { error } = await sb.from('nurse_reports').delete().eq('id', target.id)
+    if (error) throw error
+    annotDeleteTarget.value = null
+    await loadAnnotations()
+  } catch (err) {
+    annotSaveError.value = annotWriteError(err)
+  } finally {
+    annotSaving.value = false
+  }
+}
+
+/* 寫入失敗最常見的原因是 RLS 沒開對應政策或欄位還沒建，
+   直接把原始訊息丟給使用者看不懂，這裡轉成可行動的說明。 */
+function annotWriteError(err) {
+  const msg = err?.message || String(err)
+  if (/row-level security|violates row-level/i.test(msg)) {
+    return '寫入被資料庫的安全政策擋下（RLS 尚未開放寫入權限）。請先執行 docs/migrations 的 STEP 4。'
+  }
+  if (/column .* does not exist|42703/i.test(msg)) {
+    return '資料庫還沒有 category / updated_at 欄位。請先執行 docs/migrations 的 STEP 1。'
+  }
+  if (/violates check constraint|severity/i.test(msg)) {
+    return '嚴重度必須是 1–3，請重新選擇後再儲存。'
+  }
+  if (/null value in column|not-null/i.test(msg)) {
+    return '有必填欄位未填（content / severity），請確認內容與嚴重度都已選。'
+  }
+  return msg
 }
 
 async function loadAnnotations() {
@@ -521,7 +726,7 @@ async function loadAnnotations() {
   annotError.value = ''
   try {
     const { data, error } = await sb.from('nurse_reports')
-      .select('id,created_at,member_id,content,severity,table_name')
+      .select('id,created_at,updated_at,member_id,content,category,reporter,severity,table_name')
       .eq('table_name', navStore.currentTable)
       .eq('member_id', memberId.value)
       .order('created_at', { ascending: false })
@@ -529,13 +734,20 @@ async function loadAnnotations() {
     if (error) throw error
     annotations.value = (data || []).map(row => {
       const raw = String(row.content || '').trim()
+      // 舊資料把分類塞在 content 開頭的 [[分類]]；新資料改用 category 欄位。
       const m = raw.match(/^\[\[(.+?)\]\]\s*(.*)$/)
-      const category = m ? (m[1] || '觀察') : '觀察'
+      const category = row.category || (m ? (m[1] || '觀察') : '觀察')
       const text = m ? (m[2] || '') : raw
       const dt = new Date(row.created_at)
       const dateStr = isNaN(dt.getTime()) ? (row.created_at || '').slice(0, 10) : `${dt.getFullYear()}-${p2(dt.getMonth() + 1)}-${p2(dt.getDate())}`
       const timeStr = isNaN(dt.getTime()) ? (row.created_at || '').slice(11, 16) : `${p2(dt.getHours())}:${p2(dt.getMinutes())}`
-      return { id: row.id, date: dateStr, time: timeStr, category, text }
+      const edited = !!(row.updated_at && row.created_at && new Date(row.updated_at) - new Date(row.created_at) > 1000)
+      return {
+        id: row.id, date: dateStr, time: timeStr, category, text,
+        severity: row.severity ?? 1,
+        reporter: row.reporter || '',
+        edited,
+      }
     })
   } catch (err) {
     annotError.value = err.message || String(err)
@@ -666,7 +878,47 @@ watch(() => route.params.id, async (newId) => {
 .annot-card-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .annot-card-time{font-size:12px;color:var(--text-dim);}
 .annot-card-cat{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--mint-xlight);color:var(--mint-dark);}
-.annot-card-text{font-size:13px;color:var(--text-mid);line-height:1.5;}
+.annot-card-text{font-size:13px;color:var(--text-mid);line-height:1.5;white-space:pre-wrap;word-break:break-word;}
+.annot-card-author{font-size:11px;color:var(--text-dim);}
+.annot-card-sev{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;}
+.annot-card-sev.sev-1{background:var(--green-light);color:var(--green);}
+.annot-card-sev.sev-2{background:var(--orange-light);color:var(--orange);}
+.annot-card-sev.sev-3{background:var(--red-light);color:var(--red);}
+.annot-card-edited{font-size:11px;color:var(--text-dim);font-style:italic;}
+.annot-card-actions{display:flex;gap:4px;flex-shrink:0;}
+.annot-icon-btn{background:none;border:none;cursor:pointer;font-size:13px;padding:2px 5px;border-radius:5px;line-height:1;opacity:.6;transition:opacity .15s,background .15s;}
+.annot-icon-btn:hover{opacity:1;background:var(--mint-xlight);}
+.annot-icon-btn.danger:hover{background:var(--red-light);}
+
+.annot-add-btn{background:var(--mint-xlight);color:var(--mint-dark);border:1px solid var(--border-light);border-radius:var(--r-md);
+  font-size:12px;font-weight:700;padding:5px 11px;cursor:pointer;transition:background .15s;}
+.annot-add-btn:hover{background:var(--mint-light);}
+
+.annot-overlay{position:fixed;inset:0;background:rgba(0,0,0,.38);display:flex;align-items:center;justify-content:center;z-index:1200;padding:16px;}
+.annot-panel{background:var(--bg-alt);border-radius:var(--r-lg);padding:18px;width:100%;max-width:440px;
+  box-shadow:var(--shadow-md);max-height:88vh;overflow-y:auto;}
+.annot-panel-sm{max-width:380px;}
+.annot-panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;}
+.annot-panel-title{font-size:15px;font-weight:700;color:var(--text);}
+.annot-field-label{display:block;font-size:12px;font-weight:700;color:var(--text-dim);margin:12px 0 6px;}
+.annot-cat-btns{display:flex;gap:6px;flex-wrap:wrap;}
+.annot-cat-btn{border:1.5px solid var(--border-light);background:transparent;border-radius:var(--r-md);
+  font-size:12px;padding:6px 12px;cursor:pointer;color:var(--text-mid);transition:all .15s;}
+.annot-cat-btn.active{background:var(--mint-xlight);border-color:var(--mint-mid);color:var(--mint-dark);font-weight:700;}
+.annot-textarea{width:100%;border:1.5px solid var(--border-light);border-radius:var(--r-md);padding:10px;
+  font-size:13px;font-family:inherit;line-height:1.5;resize:vertical;color:var(--text-mid);background:transparent;box-sizing:border-box;}
+.annot-textarea:focus{outline:none;border-color:var(--mint-mid);}
+.annot-counter{text-align:right;font-size:11px;color:var(--text-dim);margin-top:4px;}
+.annot-save-error{background:var(--red-light);color:var(--red);border-radius:var(--r-md);
+  font-size:12px;padding:8px 10px;margin-top:10px;line-height:1.5;}
+.annot-del-preview{border:1px solid var(--border-light);border-radius:var(--r-md);padding:10px 12px;margin-bottom:4px;}
+.annot-panel-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;}
+.annot-btn-cancel,.annot-btn-save,.annot-btn-danger{border-radius:var(--r-md);font-size:13px;font-weight:700;
+  padding:8px 18px;cursor:pointer;border:1.5px solid transparent;transition:opacity .15s;}
+.annot-btn-cancel{background:transparent;border-color:var(--border-light);color:var(--text-mid);}
+.annot-btn-save{background:var(--mint-dark);color:#fff;}
+.annot-btn-danger{background:var(--red);color:#fff;}
+.annot-btn-cancel:disabled,.annot-btn-save:disabled,.annot-btn-danger:disabled{opacity:.5;cursor:not-allowed;}
 
 /* Loading spinner */
 @keyframes det-spin{to{transform:rotate(360deg);}}
