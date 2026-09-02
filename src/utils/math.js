@@ -20,7 +20,11 @@ export function anomalyLevel(key,v){
     case'sbp':return n>=160||n<80?'red':n>=140||n<90?'orange':'green';
     case'dbp':return n>=100||n<55?'red':n>=90||n<60?'orange':'green';
     case'heartbeat':return n>120||n<50?'red':n>100||n<60?'orange':'green';
-    case'temp':return n>37.5||n<35?'red':'neutral';
+    /* 額溫（點測體溫）沿用原體溫閾值 */
+    case'body_temp':return n>37.5||n<35?'red':'neutral';
+    /* 血氧 SpO2：>=95 正常、90-94 需觀察、<90 低血氧（WHO / ATS） */
+    case'spo2':return n<90?'red':n<95?'orange':'green';
+    /* 膚溫 temp 為穿戴裝置連續量測，正常範圍受環境影響大，不設告警 */
     default:return'neutral';
   }
 }
@@ -43,5 +47,5 @@ export function aggregateToMinutes(rows){
   // 直接字串切片取 HH:MM，避免每行建立 Date 物件（快 40-60%）
   rows.forEach(r=>{const key=r.date_minute.slice(0,16);if(!buckets[key])buckets[key]={time:key+':00',rows:[]};buckets[key].rows.push(r);});
   const af=(arr,f)=>{const n=arr.map(r=>parseFloat(r[f])).filter(v=>!isNaN(v));if(!n.length)return null;return Math.round(n.reduce((a,b)=>a+b,0)/n.length*10)/10;};
-  return Object.values(buckets).map(b=>({time:b.time,count:b.rows.length,heartbeat:af(b.rows,'heartbeat'),temp:af(b.rows,'temp'),breath:af(b.rows,'breath'),sbp:af(b.rows,'sbp'),dbp:af(b.rows,'dbp'),pulse:af(b.rows,'pulse'),step:af(b.rows,'step'),calorie:af(b.rows,'calorie'),action:modeOf(b.rows.map(r=>r.action))}));
+  return Object.values(buckets).map(b=>({time:b.time,count:b.rows.length,heartbeat:af(b.rows,'heartbeat'),temp:af(b.rows,'temp'),body_temp:af(b.rows,'body_temp'),spo2:af(b.rows,'spo2'),breath:af(b.rows,'breath'),sbp:af(b.rows,'sbp'),dbp:af(b.rows,'dbp'),pulse:af(b.rows,'pulse'),step:af(b.rows,'step'),calorie:af(b.rows,'calorie'),action:modeOf(b.rows.map(r=>r.action))}));
 }

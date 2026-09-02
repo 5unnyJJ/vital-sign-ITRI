@@ -150,6 +150,7 @@ const currentMemberId = ref(dashStore.currentMemberId || 'ALL')
 // Reset the store so the next visit starts fresh
 dashStore.currentMemberId = 'ALL'
 const memberList = ref([])
+const memberListTable = ref('')   // memberList 目前對應哪張機構表，換表時要重載
 const refreshing = ref(false)
 const acctSidebarOpen = ref(false)
 const acctSearchQuery = ref('')
@@ -178,23 +179,27 @@ let hbBreathRange = 'day'
 const tableLabel = computed(() => TABLE_LABELS[navStore.currentTable] || navStore.currentTable || '—')
 const dateDisplay = computed(() => currentView.value === 'day' ? currentDate.value : currentMonth.value)
 const filteredMemberList = computed(() => {
+  // 目前篩選中的會員一定要在清單裡，否則名冊 ID 格式不同時會看不到自己選了誰
+  const base = memberList.value
+  const cur = currentMemberId.value
+  const full = (cur && cur !== 'ALL' && !base.includes(cur)) ? [cur, ...base] : base
   const q = acctSearchQuery.value.toLowerCase().trim()
-  if (!q) return memberList.value
-  return memberList.value.filter(id => id.toLowerCase().includes(q))
+  if (!q) return full
+  return full.filter(id => id.toLowerCase().includes(q))
 })
 
 // ── Column definitions ─────────────────────────────────────
 const AGG_COLS = [
   { key: 'time', label: '時間' },
-  { key: 'count', label: '筆數' },
+  { key: 'temp', label: '膚溫', badge: false, digits: 1, unit: '°C' },
   { key: 'heartbeat', label: '心跳', badge: true },
-  { key: 'temp', label: '體溫', badge: true },
   { key: 'breath', label: '呼吸', badge: false },
   { key: 'sbp', label: '收縮壓', badge: true },
   { key: 'dbp', label: '舒張壓', badge: false },
   { key: 'pulse', label: '脈搏', badge: false },
+  { key: 'spo2', label: '血氧', badge: true, unit: '%' },
+  { key: 'body_temp', label: '額溫', badge: true, digits: 1, unit: '°C' },
   { key: 'step', label: '步數', badge: false },
-  { key: 'calorie', label: '卡路里', badge: false },
   { key: 'action', label: '動作' },
 ]
 
@@ -268,11 +273,14 @@ function renderPage() {
       tbodyHtml += '<tr>'; AGG_COLS.forEach(c => {
         let val = r[c.key], cell
         if (c.key === 'time') cell = `<span class="val-neutral">${formatMinute(val)}</span>`
-        else if (c.key === 'count') cell = `<span class="val-count">${val}</span>`
         else if (c.key === 'action') { const lbl = actionLabel(val); cell = val === null || val === undefined ? '<span class="val-dim">—</span>' : `<span class="val-neutral">${escHtml(String(lbl ?? val ?? ''))}</span>` }
         else if (val === null || val === undefined) cell = '<span class="val-dim">—</span>'
-        else if (c.badge) { const lvl = anomalyLevel(c.key, val); const disp = c.key === 'temp' ? parseFloat(val).toFixed(1) + '°C' : Math.round(val); cell = lvl === 'red' ? `<span class="val-badge val-red">${disp}</span>` : `<span class="val-neutral">${disp}</span>` }
-        else cell = `<span class="val-neutral">${val}</span>`
+        else {
+          const num = c.digits !== undefined ? parseFloat(val).toFixed(c.digits) : Math.round(val)
+          const disp = `${num}${c.unit || ''}`
+          if (c.badge) { const lvl = anomalyLevel(c.key, val); cell = lvl === 'red' ? `<span class="val-badge val-red">${disp}</span>` : `<span class="val-neutral">${disp}</span>` }
+          else cell = `<span class="val-neutral">${disp}</span>`
+        }
         tbodyHtml += `<td>${cell}</td>`
       }); tbodyHtml += '</tr>'
     })
@@ -290,13 +298,13 @@ async function renderTrendPanel() {
   const mkBtn = (r, l) => `<button class="trend-range-btn${hbBreathRange === r ? ' active' : ''}" data-range="${r}">${l}</button>`
   const baseBtns = mkBtn('day', '一天') + mkBtn('week', '一週') + mkBtn('month', '一個月')
   const mkMBtn = (k, l) => `<button class="trend-metric-toggle${trendLineSet.has(k) ? ' active' : ''}" data-metric="${k}">${l}</button>`
-  const metricBtns = `<div class="trend-metric-btns">${mkMBtn('hb', '❤️ 心跳') + mkMBtn('br', '🫁 呼吸') + mkMBtn('sbp', '🩺 收縮壓') + mkMBtn('temp', '🌡 體溫')}</div>`
+  const metricBtns = `<div class="trend-metric-btns">${mkMBtn('hb', '❤️ 心跳') + mkMBtn('br', '🫁 呼吸') + mkMBtn('sbp', '🩺 收縮壓') + mkMBtn('temp', '🌡 膚溫')}</div>`
   function mkSeries(src, mode) {
     const s = []
     if (trendLineSet.has('hb')) s.push({ label: '心跳 bpm', color: '#7aaa96', values: src.map(r => mode === 'daily' ? (r?.avgHb ?? null) : r.heartbeat) })
     if (trendLineSet.has('br')) s.push({ label: '呼吸 rpm', color: '#bf7a45', values: src.map(r => mode === 'daily' ? (r?.avgBr ?? null) : r.breath) })
     if (trendLineSet.has('sbp')) s.push({ label: '收縮壓 mmHg', color: '#b85450', values: src.map(r => mode === 'daily' ? (r?.avgSbp ?? null) : r.sbp) })
-    if (trendLineSet.has('temp')) s.push({ label: '體溫 °C', color: '#e07b39', values: src.map(r => mode === 'daily' ? (r?.avgTemp ?? null) : r.temp) })
+    if (trendLineSet.has('temp')) s.push({ label: '膚溫 °C', color: '#e07b39', values: src.map(r => mode === 'daily' ? (r?.avgTemp ?? null) : r.temp) })
     return s
   }
   const labels = minuteRows.map(r => r.time.slice(11, 16))
@@ -322,7 +330,7 @@ async function fetchDay(table, date, silent = false) {
   const start = date + 'T00:00:00', end = date + 'T23:59:59.999'
   let all = [], page = 0; const ps = 1000
   while (true) {
-    let q = sb.from(table).select('date_minute,heartbeat,temp,breath,sbp,dbp,pulse,step,calorie,action,member_id')
+    let q = sb.from(table).select('date_minute,heartbeat,temp,body_temp,spo2,breath,sbp,dbp,pulse,step,calorie,action,member_id')
       .gte('date_minute', start).lte('date_minute', end)
       .order('date_minute', { ascending: true }).range(page * ps, (page + 1) * ps - 1)
     if (currentMemberId.value !== 'ALL') q = q.eq('member_id', currentMemberId.value)
@@ -361,9 +369,6 @@ function applyDayViewRows(rawRows, tok) {
   rowCountHtml.value = `原始 <strong>${rawRows.length.toLocaleString()}</strong> 筆 → 合併 <strong>${minuteRows.length.toLocaleString()}</strong> 分鐘${warmNote}`
   renderPage()
   renderTrendPanel()
-  // update member list from data
-  const ids = [...new Set(rawRows.map(r => r.member_id).filter(Boolean))].sort()
-  if (ids.length && !memberList.value.length) memberList.value = ids
 }
 
 async function loadDayView(tok) {
@@ -438,9 +443,64 @@ async function loadMonthView(tok) {
   })
 }
 
+// ── Member roster ─────────────────────────────────────────
+/* 名單一律取自機構名冊，不從「當前查詢結果」推導 —— 否則篩選中的會員
+   會讓名單只剩他自己，且當日無資料的會員永遠不會出現。 */
+async function loadMemberList(table) {
+  if (!table) { memberList.value = []; memberListTable.value = ''; return }
+  memberListTable.value = table
+
+  // 1) 總覽頁已建好的共用快取
+  const cached = authStore.memberIdsByTable[table]
+  if (cached?.length) { memberList.value = cached; return }
+
+  // 2) users 名冊（權威來源，與當日有無資料無關）
+  try {
+    let org = authStore.orgByTable[table]
+    if (!org) {
+      const { data } = await sb.from('organizations')
+        .select('id,org_code,org_name,table_name').not('table_name', 'is', null)
+      if (data) {
+        const map = {}
+        data.forEach(o => { map[o.table_name] = { id: o.id, org_code: o.org_code, org_name: o.org_name } })
+        authStore.orgByTable = map
+        org = map[table]
+      }
+    }
+    if (org) {
+      const { data, error } = await sb.from('users')
+        .select('member_id').eq('org_id', org.id).order('member_id', { ascending: true })
+      if (!error && data?.length) {
+        const ids = [...new Set(data.map(r => r.member_id).filter(Boolean))].sort()
+        if (ids.length) {
+          authStore.memberIdsByTable[table] = ids
+          if (memberListTable.value === table) memberList.value = ids
+          return
+        }
+      }
+    }
+  } catch (e) { console.warn('[Dashboard] loadMemberList users query failed:', e.message) }
+
+  // 3) 退路：掃資料表的 distinct member_id（絕不帶 member 篩選條件）
+  try {
+    let all = [], page = 0; const ps = 1000
+    while (true) {
+      const { data, error } = await sb.from(table).select('member_id')
+        .order('member_id', { ascending: true }).range(page * ps, (page + 1) * ps - 1)
+      if (error || !data || !data.length) break
+      all = all.concat(data)
+      if (data.length < ps) break
+      page++
+    }
+    const ids = [...new Set(all.map(r => r.member_id).filter(Boolean))].sort()
+    if (ids.length && memberListTable.value === table) memberList.value = ids
+  } catch (e) { console.warn('[Dashboard] loadMemberList fallback scan failed:', e.message) }
+}
+
 async function loadCurrentTable() {
   const table = navStore.currentTable
   if (!table) return
+  if (table !== memberListTable.value) loadMemberList(table)
   const tok = ++loadToken
   if (currentView.value === 'day') await loadDayView(tok)
   else await loadMonthView(tok)
