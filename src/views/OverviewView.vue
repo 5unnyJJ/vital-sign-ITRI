@@ -42,6 +42,10 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63h2.386c.349 0 .63.285.63.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63.349 0 .631.285.631.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.281.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
           語音小管家
         </button>
+        <!-- 操作說明 -->
+        <button class="btn-scan" @click="guideModalOpen = true" title="掃描 QR code 查看操作說明" style="margin-right:6px;">
+          📖 操作說明
+        </button>
         <!-- HF button -->
         <button class="btn-scan" @click="router.push('/hf')" title="心衰生理資料模組" style="margin-right:6px;">
           🫀 心衰資料
@@ -173,9 +177,41 @@
         <p class="line-id">LINE ID：<strong>{{ LINE_OA_ID }}</strong></p>
         <a :href="LINE_URL" target="_blank" rel="noopener" class="line-link-btn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.630 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63h2.386c.349 0 .63.285.63.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63.349 0 .631.285.631.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.281.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
-          點此加入好友
+          在 LINE 加入好友
         </a>
         <p class="line-hint">用手機掃描 QR code 加入</p>
+
+        <!-- 用真正的 <a>：瀏覽器原生處理自訂協定，比 JS 導向更不容易被擋 -->
+        <a :href="LINE_DESKTOP_URL" class="line-desktop-btn">
+          🖥 開啟電腦版 LINE
+        </a>
+
+        <div class="line-guide">
+          <div class="line-guide-title">加入步驟</div>
+          <ol class="line-guide-steps">
+            <li>使用手機掃描上方 QR code，或在 LINE 搜尋 ID <strong>{{ LINE_OA_ID }}</strong></li>
+            <li>加入「國衛院健康小管家」為好友</li>
+            <li>依 LINE 對話中的指示完成後續設定</li>
+          </ol>
+          <p class="line-guide-note">
+            已嘗試喚起這台電腦上的 LINE。若沒有自動開啟（未安裝、或被瀏覽器阻擋），
+            請按上方「開啟電腦版 LINE」重試，或<strong>直接用手機掃描 QR code</strong>。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 操作說明 QR -->
+  <div v-if="guideModalOpen" class="compare-overlay" @click.self="guideModalOpen = false">
+    <div class="line-modal">
+      <div class="compare-modal-header">
+        <span class="compare-modal-title">📖 操作說明</span>
+        <button class="compare-modal-close" @click="guideModalOpen = false">✕</button>
+      </div>
+      <div class="line-modal-body">
+        <img :src="guideQrSrc" alt="操作說明 QR code" class="line-qr" width="200" height="200" />
+        <p class="line-hint">用手機掃描 QR code 查看完整操作說明</p>
       </div>
     </div>
   </div>
@@ -208,6 +244,7 @@
 <script setup>
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
 import QRCode from 'qrcode'
+import guideQrSrc from '@/assets/qr-user-guide.png'
 import { useRouter } from 'vue-router'
 import { useNavStore } from '@/stores/nav.js'
 import { useAuthStore } from '@/stores/auth.js'
@@ -260,11 +297,36 @@ function isMobileDevice() {
 const lineModalOpen = ref(false)
 const qrCanvas = ref(null)
 
+// 操作說明 QR（外部提供的圖檔，非程式產生）
+const guideModalOpen = ref(false)
+
+/* 桌面版 LINE 的自訂協定。官方文件宣告 URL scheme「不支援 PC」，
+   但 Windows/macOS 的 LINE 用戶端實際上仍註冊了 line:// handler
+   （實測 HKCU\SOFTWARE\Classes\line → LineLauncher.exe）。
+   因屬未載於文件的行為，隨時可能失效，故一律搭配 QR 作為退路。 */
+const LINE_DESKTOP_URL = `line://ti/p/${encodeURIComponent(LINE_OA_ID)}`
+
 function openLine() {
   if (isMobileDevice()) {
     window.open(LINE_URL, '_blank', 'noopener')
-  } else {
-    lineModalOpen.value = true
+    return
+  }
+  // 桌機：同時「嘗試喚起桌面版 LINE」與「顯示 QR」。
+  // 不用計時器猜測是否成功 —— 瀏覽器的「要開啟 LINE 嗎」確認框本身就會觸發
+  // blur/visibilitychange，任何偵測都會誤判。直接讓 QR 當保底最誠實。
+  lineModalOpen.value = true
+  tryOpenDesktopLine()
+}
+
+/* 必須在使用者手勢（click handler）內同步呼叫。
+   注意：不能用隱藏 iframe —— Chrome 會擋掉 iframe 發起的外部協定啟動，
+   那是只對舊版 Firefox 有效的老招式。直接導向才會跳出「要開啟 LINE 嗎」。
+   協定未註冊時瀏覽器不會離開目前頁面，因此不需要額外保護。 */
+function tryOpenDesktopLine() {
+  try {
+    window.location.href = LINE_DESKTOP_URL
+  } catch {
+    // 靜默失敗；使用者仍可掃 QR 或點彈窗內的連結
   }
 }
 
@@ -806,13 +868,24 @@ watch(() => navStore.currentTable, async (newTable, oldTable) => {
 .btn-line:hover{background:rgba(6,199,85,.08)!important;border-color:#06C755!important;}
 
 /* LINE modal */
-.line-modal{background:#fff;border-radius:var(--r-xl);box-shadow:0 20px 60px rgba(40,70,55,.2);padding:28px 32px;width:300px;text-align:center;}
+.line-modal{background:#fff;border-radius:var(--r-xl);box-shadow:0 20px 60px rgba(40,70,55,.2);padding:28px 32px;width:340px;max-width:100%;max-height:88vh;overflow-y:auto;text-align:center;}
 .line-modal-body{display:flex;flex-direction:column;align-items:center;gap:14px;}
 .line-qr{border-radius:8px;border:2px solid #e8f8ee;}
 .line-id{font-size:15px;color:var(--text-mid);margin:0;}
 .line-link-btn{display:inline-flex;align-items:center;gap:8px;padding:12px 24px;background:#06C755;color:#fff;border-radius:24px;font-size:15px;font-weight:700;text-decoration:none;transition:background .18s;}
 .line-link-btn:hover{background:#05b34c;}
 .line-hint{font-size:12px;color:var(--text-dim);margin:0;}
+.line-desktop-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;
+  padding:9px 16px;background:transparent;border:1.5px solid var(--border);border-radius:var(--r-md);
+  color:var(--text-mid);font-size:13px;font-weight:700;cursor:pointer;text-decoration:none;box-sizing:border-box;
+  transition:background .15s,border-color .15s;}
+.line-desktop-btn:hover{background:var(--mint-xlight);border-color:var(--mint-mid);color:var(--mint-dark);}
+.line-guide{width:100%;border-top:1px solid var(--border-light);padding-top:14px;margin-top:2px;text-align:left;}
+.line-guide-title{font-size:12px;font-weight:700;color:var(--mint-dark);margin-bottom:8px;}
+.line-guide-steps{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;}
+.line-guide-steps li{font-size:12px;color:var(--text-mid);line-height:1.55;}
+.line-guide-note{font-size:11px;color:var(--text-dim);line-height:1.5;margin:10px 0 0;
+  background:var(--bg-alt);border-radius:var(--r-sm);padding:7px 9px;}
 
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:768px){.ov-main{padding:16px;}.ov-header-right{gap:6px;}.member-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));}}
