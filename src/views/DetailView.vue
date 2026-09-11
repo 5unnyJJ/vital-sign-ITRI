@@ -287,7 +287,7 @@ const annotations = ref([])
 const annotLoading = ref(false)
 const annotError = ref('')
 
-const ANNOT_CATEGORIES = ['觀察', '裝置誤判', '裝置中斷']
+const ANNOT_CATEGORIES = ['觀察', '裝置誤判', '裝置中斷', '其他']
 /* severity 為 NOT NULL 且 CHECK 1..3 */
 const ANNOT_SEVERITIES = [
   { value: 1, label: '低' },
@@ -608,6 +608,7 @@ function annotSevLabel(v) {
 function annotCatClass(cat) {
   if (cat === '裝置誤判') return 'cat-誤判'
   if (cat === '裝置中斷') return 'cat-中斷'
+  if (cat === '其他') return 'cat-其他'
   return ''
 }
 
@@ -878,6 +879,7 @@ watch(() => route.params.id, async (newId) => {
 .annot-card-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
 .annot-card-time{font-size:12px;color:var(--text-dim);}
 .annot-card-cat{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--mint-xlight);color:var(--mint-dark);}
+.annot-card-cat.cat-其他{background:var(--bg-alt);color:var(--text-mid);}
 .annot-card-text{font-size:13px;color:var(--text-mid);line-height:1.5;white-space:pre-wrap;word-break:break-word;}
 .annot-card-author{font-size:11px;color:var(--text-dim);}
 .annot-card-sev{font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px;}
