@@ -15,10 +15,8 @@
         <!-- Aside / Brand -->
         <div class="login-aside">
           <div class="login-brand">
-            <div class="login-frame">
-              <img class="login-frame-img" :src="base + '金邊.png'" alt="" loading="lazy">
-              <h1>VitaLily</h1>
-            </div>
+            <img class="login-wordmark" :src="wordmarkSrc" alt="VitalLily">
+            <span class="login-rule"></span>
             <small>健康資料平台</small>
           </div>
         </div>
@@ -52,13 +50,23 @@
           </div>
           <div class="field">
             <label>密碼</label>
-            <input
-              type="password"
-              v-model="password"
-              placeholder="••••••••"
-              autocomplete="current-password"
-              @keydown.enter="doLogin"
-            >
+            <div class="pw-wrap">
+              <input
+                :type="showPassword ? 'text' : 'password'"
+                v-model="password"
+                placeholder="••••••••"
+                autocomplete="current-password"
+                @keydown.enter="doLogin"
+              >
+              <button
+                type="button"
+                class="pw-toggle"
+                :title="showPassword ? '隱藏密碼' : '顯示密碼'"
+                :aria-label="showPassword ? '隱藏密碼' : '顯示密碼'"
+                :aria-pressed="showPassword ? 'true' : 'false'"
+                @click="showPassword = !showPassword"
+              >{{ showPassword ? '🙈' : '👁' }}</button>
+            </div>
           </div>
           <div class="remember-row">
             <input type="checkbox" id="remember" v-model="remember">
@@ -79,6 +87,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { sb } from '@/lib/supabase.js'
+import wordmarkSrc from '@/assets/vitallily-wordmark.png'
 import { useAuthStore } from '@/stores/auth.js'
 
 const router = useRouter()
@@ -88,6 +97,7 @@ const base = import.meta.env.BASE_URL
 // Form state
 const email = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const remember = ref(false)
 const loading = ref(false)
 const loginBtnText = ref('登入')
@@ -257,16 +267,26 @@ onMounted(() => {
 
 <style scoped>
 #login-screen {
+  /* VitalLily 品牌色票（僅登入頁使用） */
+  --b-aqua:  #9CCFC9;   /* 霧薄荷 */
+  --b-blue:  #91B5D3;   /* 霧藍 */
+  --b-peri:  #A7B6D8;   /* 淡藍紫 */
+  --b-pearl: #E3E7E3;   /* 珍珠白 */
+  --b-smoke: #5F5753;   /* 煙灰棕 */
+  --b-deep:  #2E4A46;   /* 深 teal，供淺底上的文字用 */
+  --b-btn:   #3C7C74;   /* 主按鈕：品牌薄荷色相壓深，配白字 4.85:1 */
+
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
   background:
-    linear-gradient(rgba(16, 27, 42, .38), rgba(24, 39, 58, .44)),
+    linear-gradient(140deg, rgba(156, 207, 201, .12) 0%, rgba(167, 182, 216, .14) 100%),
+    linear-gradient(rgba(20, 30, 44, .36), rgba(28, 40, 58, .42)),
     url('/images/timthumb.jpg');
-  background-size: cover, cover;
-  background-repeat: no-repeat, no-repeat;
-  background-position: center center, center center;
+  background-size: cover, cover, cover;
+  background-repeat: no-repeat, no-repeat, no-repeat;
+  background-position: center center, center center, center center;
   background-attachment: fixed;
 }
 
@@ -298,7 +318,7 @@ onMounted(() => {
 .login-aside {
   width: 320px;
   flex-shrink: 0;
-  background: linear-gradient(160deg, rgba(42, 72, 108, .38) 0%, rgba(30, 51, 78, .30) 55%, rgba(20, 34, 56, .42) 100%);
+  background: linear-gradient(160deg, rgba(58, 78, 122, .62) 0%, rgba(47, 65, 106, .56) 52%, rgba(38, 52, 85, .68) 100%);
   padding: 28px 36px 52px;
   display: flex;
   flex-direction: column;
@@ -328,17 +348,24 @@ onMounted(() => {
   margin-top: 40px;
 }
 
-.login-brand h1 {
-  font-family: 'Cormorant Garamond', Georgia, serif;
-  font-size: 62px;
-  font-weight: 300;
-  color: #d7b57a;
-  line-height: .94;
-  letter-spacing: .05em;
-  margin: 0;
-  text-align: center;
+.login-wordmark {
+  display: block;
+  width: 244px;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
   position: relative;
   z-index: 1;
+  filter: drop-shadow(0 8px 20px rgba(10, 20, 34, .32));
+}
+
+.login-rule {
+  display: block;
+  width: 62px;
+  height: 1.5px;
+  border-radius: 2px;
+  margin: 4px auto 2px;
+  background: linear-gradient(90deg, transparent, rgba(227, 231, 227, .55), transparent);
 }
 
 .login-brand small {
@@ -351,24 +378,6 @@ onMounted(() => {
   display: block;
   line-height: 1.35;
   text-align: center;
-}
-
-.login-frame {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 78px 78px;
-}
-
-.login-frame-img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  pointer-events: none;
-  z-index: 0;
 }
 
 .login-form {
@@ -426,7 +435,7 @@ onMounted(() => {
 
 .login-form .sub {
   font-size: 14px;
-  color: var(--text-dim);
+  color: var(--text-mid);
   margin-bottom: 34px;
   max-width: 100%;
 }
@@ -461,10 +470,46 @@ onMounted(() => {
   box-sizing: border-box;
 }
 
+.pw-wrap {
+  position: relative;
+}
+
+/* 留出切換鈕的空間，避免密碼文字被蓋住 */
+.pw-wrap input {
+  padding-right: 46px;
+}
+
+.pw-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 7px 8px;
+  border-radius: var(--r-sm);
+  opacity: .65;
+  transition: opacity .15s, background .15s;
+}
+
+.pw-toggle:hover {
+  opacity: 1;
+  background: rgba(156, 207, 201, .18);
+}
+
+.pw-toggle:focus-visible {
+  outline: 2px solid rgba(156, 207, 201, .95);
+  outline-offset: 1px;
+  opacity: 1;
+}
+
 .field input:focus {
-  border-color: rgba(122, 170, 150, .92);
-  background: rgba(255, 255, 255, .5);
-  box-shadow: 0 0 0 3px rgba(122, 170, 150, .14);
+  border-color: rgba(156, 207, 201, .95);
+  background: rgba(255, 255, 255, .52);
+  box-shadow: 0 0 0 3px rgba(156, 207, 201, .22);
 }
 
 .remember-row {
@@ -477,27 +522,27 @@ onMounted(() => {
 .remember-row input[type=checkbox] {
   width: 14px;
   height: 14px;
-  accent-color: var(--mint);
+  accent-color: var(--b-aqua);
   cursor: pointer;
 }
 
 .remember-row label {
   font-size: 13px;
-  color: var(--text-dim);
+  color: var(--text-mid);
   cursor: pointer;
 }
 
 .btn-login {
   width: 100%;
   padding: 13px;
-  background: var(--mint);
+  background: var(--b-btn);
   color: #fff;
   border: none;
   border-radius: var(--r-md);
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   transition: background .18s, transform .1s;
-  box-shadow: 0 4px 14px rgba(122, 170, 150, .38);
+  box-shadow: 0 6px 18px rgba(60, 124, 116, .34);
   margin-top: 14px;
   cursor: pointer;
 }
@@ -544,7 +589,7 @@ onMounted(() => {
 
 .session-banner .session-email {
   font-weight: 700;
-  color: var(--mint-dark);
+  color: var(--b-deep);
 }
 
 .session-btns {
@@ -555,7 +600,7 @@ onMounted(() => {
 .btn-resume {
   flex: 1;
   padding: 9px;
-  background: var(--mint);
+  background: var(--b-btn);
   color: #fff;
   border: none;
   border-radius: var(--r-sm);
@@ -654,8 +699,8 @@ onMounted(() => {
   .login-brand {
     margin-top: 28px;
   }
-  .login-brand h1 {
-    font-size: 39px;
+  .login-wordmark {
+    width: 196px;
   }
   .login-brand small {
     font-size: 15px;
