@@ -1,9 +1,6 @@
 <template>
   <div id="login-screen">
     <div class="login-stage">
-      <div class="botanical-floating login-decor-2">
-        <img :src="base + 'logo/vitalily-logo.png'" alt="" loading="lazy">
-      </div>
       <div class="botanical-floating login-decor-4">
         <img :src="base + 'images/Snipaste_2026-04-08_17-10-44_nobg.png'" alt="" loading="lazy">
       </div>
@@ -16,15 +13,20 @@
         <div class="login-aside">
           <div class="login-brand">
             <img class="login-wordmark" :src="wordmarkSrc" alt="VitalLily">
-            <span class="login-rule"></span>
             <small>健康資料平台</small>
+          </div>
+          <img class="login-lotus" :src="base + 'logo/vitalily-logo.png'" alt="">
+          <div class="login-tagline">
+            <span class="login-tagline-rule"></span>
+            <span>TTRI SMART TEXTILES</span>
+            <span>WEAVING INTELLIGENCE INTO LIFE</span>
           </div>
         </div>
 
         <!-- Form -->
         <div class="login-form">
           <h2>歡迎回來</h2>
-          <p class="sub">請使用已授權的帳號登入</p>
+          <p class="sub">請登入以存取 VitalLily 健康資料平台</p>
 
           <!-- Session restore banner -->
           <div class="session-banner" v-if="showSessionBanner">
@@ -75,10 +77,12 @@
             </label>
           </div>
           <button class="btn-login" :disabled="loading" @click="doLogin">
-            {{ loading ? loginBtnText : '登入' }}
+            <span>{{ loading ? loginBtnText : '登入' }}</span>
+            <span v-if="!loading" class="btn-login-arrow" aria-hidden="true">→</span>
           </button>
         </div>
       </div>
+
     </div>
   </div>
 </template>
@@ -303,8 +307,9 @@ onMounted(() => {
 
 .login-wrap {
   display: flex;
-  background: linear-gradient(135deg, rgba(242, 248, 255, .16), rgba(255, 255, 255, .08));
-  border: 1px solid rgba(255, 255, 255, .42);
+  padding: 14px;
+  background: linear-gradient(135deg, rgba(227, 231, 227, .82), rgba(255, 255, 255, .74));
+  border: 1px solid rgba(255, 255, 255, .58);
   backdrop-filter: blur(24px) saturate(1.15);
   -webkit-backdrop-filter: blur(24px) saturate(1.15);
   border-radius: 24px;
@@ -316,13 +321,15 @@ onMounted(() => {
 }
 
 .login-aside {
-  width: 320px;
+  width: 318px;
   flex-shrink: 0;
-  background: linear-gradient(160deg, rgba(58, 78, 122, .62) 0%, rgba(47, 65, 106, .56) 52%, rgba(38, 52, 85, .68) 100%);
-  padding: 28px 36px 52px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, #3C5478 0%, #2E4468 48%, #22304F 100%);
+  padding: 40px 30px 28px;
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
+  justify-content: space-between;
+  align-items: center;
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   position: relative;
@@ -333,7 +340,8 @@ onMounted(() => {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, 0) 38%, rgba(9, 18, 31, .1) 100%);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, 0) 40%, rgba(9, 18, 31, .12) 100%);
   pointer-events: none;
 }
 
@@ -342,16 +350,16 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  padding-top: 0;
   position: relative;
   z-index: 2;
-  margin-top: 40px;
+  margin-top: 4px;
+  width: 100%;
 }
 
 .login-wordmark {
   display: block;
-  width: 244px;
-  max-width: 100%;
+  width: 100%;
+  max-width: 258px;
   height: auto;
   margin: 0 auto;
   position: relative;
@@ -359,13 +367,38 @@ onMounted(() => {
   filter: drop-shadow(0 8px 20px rgba(10, 20, 34, .32));
 }
 
-.login-rule {
+.login-lotus {
   display: block;
-  width: 62px;
-  height: 1.5px;
-  border-radius: 2px;
-  margin: 4px auto 2px;
-  background: linear-gradient(90deg, transparent, rgba(227, 231, 227, .55), transparent);
+  width: 158px;
+  max-width: 72%;
+  height: auto;
+  margin: 0 auto;
+  position: relative;
+  z-index: 2;
+  filter: drop-shadow(0 14px 26px rgba(8, 16, 30, .34));
+}
+
+.login-tagline {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  width: 100%;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: .26em;
+  color: rgba(227, 231, 227, .74);
+}
+
+.login-tagline-rule {
+  display: block;
+  width: 44px;
+  height: 1px;
+  margin-bottom: 8px;
+  background: rgba(227, 231, 227, .45);
 }
 
 .login-brand small {
@@ -386,7 +419,9 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  background: linear-gradient(180deg, rgba(255, 255, 255, .28), rgba(244, 249, 253, .18));
+  background: linear-gradient(180deg, rgba(255, 255, 255, .96), rgba(227, 231, 227, .88));
+  border-radius: 18px;
+  margin-left: 14px;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   position: relative;
@@ -397,7 +432,8 @@ onMounted(() => {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .08) 42%, rgba(213, 228, 239, .06) 100%);
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, .18) 42%, rgba(156, 207, 201, .12) 100%);
   pointer-events: none;
   z-index: 1;
 }
@@ -541,6 +577,10 @@ onMounted(() => {
   border-radius: var(--r-md);
   font-size: 15px;
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   transition: background .18s, transform .1s;
   box-shadow: 0 6px 18px rgba(60, 124, 116, .34);
   margin-top: 14px;
