@@ -62,6 +62,20 @@
         <button class="sidebar-drw-close" @click="sidebarOpen = false" aria-label="關閉選單">✕</button>
       </div>
       <div class="sidebar-drw-body">
+        <!-- 機構切換：手機版頂欄放不下機構頁籤，改由此處提供 -->
+        <div class="sidebar-section sidebar-section-mobile" v-if="authStore.tables.length > 1">
+          <div class="sidebar-section-label">機構</div>
+          <button
+            v-for="t in authStore.tables"
+            :key="'drw-' + t"
+            class="sidebar-nav-btn"
+            :class="{ active: navStore.currentTable === t }"
+            @click="switchTable(t); sidebarOpen = false"
+          >
+            <span class="snb-icon">🏥</span>{{ TABLE_LABELS[t] || t }}
+          </button>
+        </div>
+        <div class="sidebar-divider sidebar-section-mobile" v-if="authStore.tables.length > 1"></div>
         <div class="sidebar-section">
           <div class="sidebar-section-label">導覽</div>
           <button class="sidebar-nav-btn" :class="{ active: isOverviewActive }" @click="navTo('/overview')">
@@ -89,7 +103,8 @@
         </div>
       </div>
       <div class="sidebar-drw-footer">
-        <div style="font-size:12px;color:var(--text-dim)">{{ authStore.userEmail }}</div>
+        <div class="sidebar-drw-user">{{ authStore.userEmail }}</div>
+        <button class="sidebar-drw-logout" @click="doLogout">登出</button>
       </div>
     </nav>
 
@@ -282,7 +297,9 @@ body {
 button, select { font-family: inherit; cursor: pointer; }
 
 /* Screen shell (decorative positioning) */
-.screen-shell { position: relative; }
+/* 裝飾圖用 right:-14~-18px 故意突出邊緣，手機上會把整頁撐出橫向捲動。
+   用 clip 而非 hidden —— hidden 會讓元素變成捲動容器，破壞頂欄的 position:sticky。 */
+.screen-shell { position: relative; overflow-x: clip; }
 .screen-shell .screen-decor {
   position: absolute; pointer-events: none; user-select: none;
   z-index: 0; opacity: .22; filter: drop-shadow(0 8px 16px rgba(61, 107, 90, .08));
@@ -319,7 +336,8 @@ button, select { font-family: inherit; cursor: pointer; }
 .btn-hamburger:hover { border-color: var(--mint); color: var(--mint-dark); background: var(--mint-xlight); }
 .btn-hamburger span { display: block; width: 14px; height: 2px; background: currentColor; border-radius: 2px; }
 .topbar-brand { font-size: 15px; font-weight: 700; color: var(--mint-dark); letter-spacing: -.2px; white-space: nowrap; }
-.topbar-tabs-area { flex: 1; display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; }
+/* min-width:0 —— flex 子項預設不會縮到比內容窄，少了它機構頁籤會把頂欄撐爆 */
+.topbar-tabs-area { flex: 1; min-width: 0; display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; }
 .topbar-tabs-area::-webkit-scrollbar { display: none; }
 .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .rt-badge {
@@ -363,7 +381,13 @@ button, select { font-family: inherit; cursor: pointer; }
 .sidebar-nav-btn.active { background: var(--mint-xlight); color: var(--mint-dark); font-weight: 700; }
 .sidebar-nav-btn .snb-icon { font-size: 18px; width: 24px; text-align: center; flex-shrink: 0; }
 .sidebar-divider { height: 1px; background: var(--border-light); margin: 8px 0; }
-.sidebar-drw-footer { padding: 16px 18px; border-top: 1px solid var(--border-light); }
+.sidebar-drw-footer { padding: 14px 18px; border-top: 1px solid var(--border-light); display: flex; align-items: center; gap: 10px; }
+.sidebar-drw-user { font-size: 12px; color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-drw-logout { flex-shrink: 0; padding: 7px 15px; background: transparent; border: 1.5px solid var(--border);
+  border-radius: var(--r-sm); color: var(--text-dim); font-size: 13px; cursor: pointer; transition: all .18s; }
+.sidebar-drw-logout:hover { border-color: var(--red); color: var(--red); background: var(--red-light); }
+/* 機構區塊只在手機顯示；桌機頂欄本來就有頁籤，重複會很吵 */
+.sidebar-section-mobile { display: none; }
 
 /* ══ BOTTOM NAV ══ */
 .bottom-nav {
@@ -379,6 +403,15 @@ button, select { font-family: inherit; cursor: pointer; }
 @media (max-width: 600px) {
   .bottom-nav { display: flex; }
   body { padding-bottom: 64px; }
+
+  /* 頂欄在 390px 只塞得下「選單｜品牌｜即時」。
+     機構頁籤、帳號、登出都移到抽屜，否則會把登出鈕擠出畫面外點不到。 */
+  .shared-topbar { height: 54px; padding: 0 14px; gap: 8px; }
+  .topbar-tabs-area { display: none; }
+  .user-chip, .btn-logout { display: none; }
+  .rt-badge { padding: 4px 9px; font-size: 11px; }
+  .topbar-brand { font-size: 14px; }
+  .sidebar-section-mobile { display: block; }
 }
 
 /* Font size variants */
