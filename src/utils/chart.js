@@ -20,7 +20,18 @@ export function trendSVG(series,labels,opts,hParam){
   const sharedCursor=!!(opts&&opts.sharedCursor);
   const hideXLabs=!!(opts&&opts.hideXLabels);
   const cursorFooter=sharedCursor?26:0;
-  const W=620,H=hParam||150,PL=46,PR=dualAxis?44:12,PT=22,PB=hideXLabs?6:28,CW=W-PL-PR,CH=H-PT-PB,svgH=H+cursorFooter;
+  /* viewBox 寬度可由呼叫端指定。SVG 用 width:100% 等比縮放，所以 viewBox 愈寬，
+     在同一個容器裡畫出來就愈矮、字也愈小。手機上沿用桌機的 620 會把 300 高的圖
+     壓成不到 190px，線條全擠在一起。改由呼叫端依視窗寬度給較窄的 viewBox，
+     等比放大後圖變高、字級也回到可讀範圍。 */
+  const W=(opts&&opts.width)||620,H=hParam||150,PL=46,PR=dualAxis?44:12,PB=hideXLabs?6:28;
+  /* 圖例原本固定單行、每項 90 單位，窄 viewBox 下會直接畫到圖外。改成自動換行，
+     並把行數回推給 PT，繪圖區才不會被圖例蓋住。單行時數值與原本完全相同（PT=22）。 */
+  const LEG_W=90,LEG_ROW_H=14,LEG_BASE_Y=14;
+  const legPerRow=Math.max(1,Math.floor((W-PL-PR+16)/LEG_W));
+  const legRows=Math.max(1,Math.ceil(series.length/legPerRow));
+  const PT=LEG_BASE_Y+legRows*LEG_ROW_H-6;
+  const CW=W-PL-PR,CH=H-PT-PB,svgH=H+cursorFooter;
   const scales=series.map(s=>{
     const v=s.values.filter(x=>x!==null&&!isNaN(x));
     if(!v.length)return{mn:0,mx:1};
@@ -55,11 +66,19 @@ export function trendSVG(series,labels,opts,hParam){
   const chartId='tc-'+(Math.random().toString(36).slice(2,8));
   const midIdx=Math.floor(n/2);const midX=xS(midIdx).toFixed(1);
   let avgLines='',cursorEls='',avgNodes='';
+  /* 平均值標籤與 Y 軸刻度都畫在 x=PL-4，位置相近時會疊在一起（例如 120 壓在 117 上）。
+     先記下平均值標籤的 y，稍後畫刻度時避開。 */
+  const avgLabelYs=[],LAB_GAP=12;   // font-size 9 的文字框約 11-12 單位高
   series.forEach((s,si)=>{
     const v=s.values.filter(x=>x!==null&&!isNaN(x));if(!v.length)return;
     const avgVal=v.reduce((a,b)=>a+b,0)/v.length;const ay=yS(avgVal,si).toFixed(1);
     avgLines+=`<line x1="${PL}" y1="${ay}" x2="${PL+CW}" y2="${ay}" stroke="${s.color}" stroke-width="1.2" stroke-dasharray="5,3" opacity=".4"/>`;
-    avgLines+=`<text x="${PL-4}" y="${(parseFloat(ay)+3.5).toFixed(1)}" font-size="9" fill="${s.color}" text-anchor="end" font-weight="700" font-family="DM Sans,sans-serif">${Math.round(avgVal)}</text>`;
+    /* 兩條線的平均值接近時（例如心跳 77 與舒張壓 79），標籤會直接疊在一起。
+       虛線留在真實位置，只把文字往下讓開。 */
+    let labY=parseFloat(ay);
+    while(avgLabelYs.some(y=>Math.abs(y-labY)<LAB_GAP))labY+=LAB_GAP;
+    avgLines+=`<text x="${PL-4}" y="${(labY+3.5).toFixed(1)}" font-size="9" fill="${s.color}" text-anchor="end" font-weight="700" font-family="DM Sans,sans-serif">${Math.round(avgVal)}</text>`;
+    avgLabelYs.push(labY);
     const midV=s.values[midIdx];const midY=(midV!==null&&!isNaN(midV))?yS(midV,si).toFixed(1):ay;
     if(sharedCursor){cursorEls+=`<circle class="cursor-dot" cx="${midX}" cy="${midY}" r="5" fill="${s.color}" stroke="white" stroke-width="2" opacity="0" data-si="${si}"/>`;}
     else{avgNodes+=`<circle class="avg-drag-node" cx="${midX}" cy="${midY}" r="6" fill="${s.color}" stroke="white" stroke-width="2.5" opacity=".95" style="cursor:ew-resize" data-si="${si}" data-cid="${chartId}" data-avg="${avgVal.toFixed(1)}"/>`;}
@@ -72,7 +91,8 @@ export function trendSVG(series,labels,opts,hParam){
     cursorEls+=`<rect class="cursor-progress" x="${PL}" y="${trkY}" width="${initProg}" height="${trkH}" rx="${trkH/2}" fill="#7aafc4" opacity="0.42"/>`;
     cursorEls+=`<circle class="cursor-drag-node" cx="${midX}" cy="${trkCY}" r="9" fill="white" stroke="#6ba3bc" stroke-width="2" style="cursor:ew-resize;filter:drop-shadow(0 1px 5px rgba(90,155,185,.38))" data-cid="${chartId}"/>`;
   }
-  const step=Math.max(1,Math.floor(n/7));
+  const targetXLabs=W<480?4:7;
+  const step=Math.max(1,Math.floor(n/targetXLabs));
   let xLabs='';
   if(!hideXLabs){for(let i=0;i<n;i+=step)xLabs+=`<text x="${xS(i).toFixed(1)}" y="${H-4}" font-size="9" fill="#486055" text-anchor="middle" font-family="DM Sans,sans-serif">${labels[i]||''}</text>`;}
   let yLabs='',gridLines='';
@@ -81,6 +101,7 @@ export function trendSVG(series,labels,opts,hParam){
     niceTicks(sc0.mn,sc0.mx,6).forEach(t=>{
       const ty=yS(t,0);if(ty<PT-2||ty>PT+CH+2)return;
       gridLines+=`<line x1="${PL}" y1="${ty.toFixed(1)}" x2="${PL+CW}" y2="${ty.toFixed(1)}" stroke="#e5eeea" stroke-width="0.8" stroke-dasharray="3,3"/>`;
+      if(avgLabelYs.some(ay=>Math.abs(ay-ty)<LAB_GAP))return;   // 讓位給平均值標籤
       yLabs+=`<text x="${PL-4}" y="${(ty+3.5).toFixed(1)}" font-size="9" fill="${series[0].color}" text-anchor="end" font-family="DM Sans,sans-serif">${t}</text>`;
     });
     niceTicks(sc1.mn,sc1.mx,4).forEach(t=>{
@@ -92,11 +113,16 @@ export function trendSVG(series,labels,opts,hParam){
     niceTicks(sc.mn,sc.mx,5).forEach(t=>{
       const ty=yS(t,0);if(ty<PT-2||ty>PT+CH+2)return;
       gridLines+=`<line x1="${PL}" y1="${ty.toFixed(1)}" x2="${PL+CW}" y2="${ty.toFixed(1)}" stroke="#e5eeea" stroke-width="0.8" stroke-dasharray="3,3"/>`;
+      if(avgLabelYs.some(ay=>Math.abs(ay-ty)<LAB_GAP))return;   // 讓位給平均值標籤
       yLabs+=`<text x="${PL-4}" y="${(ty+3.5).toFixed(1)}" font-size="9" fill="#486055" text-anchor="end" font-family="DM Sans,sans-serif">${t}</text>`;
     });
   }
-  let legend='',lx=PL;
-  series.forEach(s=>{legend+=`<line x1="${lx}" y1="${PT-8}" x2="${lx+12}" y2="${PT-8}" stroke="${s.color}" stroke-width="2" stroke-linecap="round"/>`;legend+=`<text x="${lx+16}" y="${PT-5}" font-size="10" fill="#486055" font-family="Noto Sans TC,sans-serif">${s.label}</text>`;lx+=90;});
+  let legend='';
+  series.forEach((s,i)=>{
+    const lx=PL+(i%legPerRow)*LEG_W, ly=LEG_BASE_Y+Math.floor(i/legPerRow)*LEG_ROW_H;
+    legend+=`<line x1="${lx}" y1="${ly}" x2="${lx+12}" y2="${ly}" stroke="${s.color}" stroke-width="2" stroke-linecap="round"/>`;
+    legend+=`<text x="${lx+16}" y="${ly+3}" font-size="10" fill="#486055" font-family="Noto Sans TC,sans-serif">${s.label}</text>`;
+  });
   const chartData=JSON.stringify({labels,series:series.map(s=>({label:s.label,color:s.color,values:s.values})),actions:(opts&&opts.actionValues)||null,n,dualAxis,sharedCursor,scales:scales.map(sc=>({mn:sc.mn,mx:sc.mx})),chartH:H,PT,PB});
   return`<div class="trend-chart-wrap" id="${chartId}" data-chart='${chartData.replace(/'/g,"&#39;")}' style="position:relative"><svg width="100%" viewBox="0 0 ${W} ${svgH}" style="overflow:visible;display:block">
     ${gridLines}${yLabs}${xLabs}${legend}${paths}${avgLines}${cursorEls}${avgNodes}

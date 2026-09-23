@@ -226,7 +226,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useNavStore } from '@/stores/nav.js'
 import { useAuthStore } from '@/stores/auth.js'
@@ -315,6 +315,13 @@ const annotSaving = ref(false)
 const annotSaveError = ref('')
 const annotDeleteTarget = ref(null)
 
+function onChartResize() {
+  const w = chartViewBoxWidth()
+  if (w === lastChartVBW || !lastChartArgs) return
+  lastChartVBW = w
+  renderChart(...lastChartArgs)
+}
+
 // ── Helpers ────────────────────────────────────────────────
 function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;') }
 
@@ -330,13 +337,20 @@ function buildSeries(source, mode) {
   return s
 }
 
+/* SVG 以 width:100% 等比縮放，viewBox 愈寬畫出來愈矮。
+   手機沿用桌機的 620 會把 300 高的圖壓到不足 190px，線全糊在一起。 */
+function chartViewBoxWidth() { return window.innerWidth <= 600 ? 380 : 620 }
+let lastChartArgs = null
+let lastChartVBW = chartViewBoxWidth()
+
 function renderChart(series, labels, actionValues = null) {
+  lastChartArgs = [series, labels, actionValues]
   if (!series.length) { chartHtml.value = ''; chartEmptyMsg.value = '請至少勾選一項指標'; return }
   let minRange = 0
   if (series.every(s => s.label.includes('心跳'))) minRange = 60
   else if (series.every(s => s.label.includes('呼吸'))) minRange = 20
   else if (series.every(s => s.label.includes('體溫'))) minRange = 2
-  chartHtml.value = trendSVG(series, labels, { sharedCursor: true, actionValues, minRange }, 300)
+  chartHtml.value = trendSVG(series, labels, { sharedCursor: true, actionValues, minRange, width: chartViewBoxWidth() }, 300)
   nextTick(() => {
     initCursorDragNodes()
     initAvgDragNodes()
@@ -781,6 +795,7 @@ async function loadAnnotations() {
 
 // ── Lifecycle ──────────────────────────────────────────────
 onMounted(async () => {
+  window.addEventListener('resize', onChartResize)
   currentDate.value = todayStr()
   detailRange.value = 'today'
   detailMetrics.value = new Set(['hb', 'bp', 'temp', 'br'])
@@ -801,6 +816,8 @@ onMounted(async () => {
     if (!detailRawData.value?.length) await goToLatestDate()
   }
 })
+
+onUnmounted(() => window.removeEventListener('resize', onChartResize))
 
 watch(() => route.params.id, async (newId) => {
   if (!newId) return

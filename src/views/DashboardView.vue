@@ -311,7 +311,7 @@ async function renderTrendPanel() {
   }
   const labels = minuteRows.map(r => r.time.slice(11, 16))
   const series = mkSeries(minuteRows, 'raw')
-  trendHtml.value = `<div class="trend-range-btns">${baseBtns}</div>${metricBtns}` + (series.length ? trendSVG(series, labels, { sharedCursor: true, actionValues: minuteRows.map(r => r.action) }, 280) : '<div class="trend-empty">請勾選至少一項指標</div>')
+  trendHtml.value = `<div class="trend-range-btns">${baseBtns}</div>${metricBtns}` + (series.length ? trendSVG(series, labels, { sharedCursor: true, actionValues: minuteRows.map(r => r.action), width: window.innerWidth <= 600 ? 380 : 620 }, 280) : '<div class="trend-empty">請勾選至少一項指標</div>')
   nextTick(() => { initCursorDragNodes() })
 }
 
