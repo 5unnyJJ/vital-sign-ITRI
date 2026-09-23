@@ -1,7 +1,7 @@
 import { todayStr } from './format.js'
 
-const SCAN_CACHE_TTL    = 5*60*1000;
-const SCAN_CACHE_VERSION= 4; // bumped: cross-org member filter fixes (v4)
+const SCAN_CACHE_TTL    = 90*1000;       // 90 秒，與 day view 對齊；原本 5 分鐘會讓「最後上傳」遲遲不更新
+const SCAN_CACHE_VERSION= 5; // bumped: today-mode 只留今日資料、時間戳含年月日 (v5)
 const DAY_CACHE_TTL_NOW = 90*1000;       // 今日：90 秒 SWR
 const DAY_CACHE_TTL_OLD = 24*3600*1000;  // 歷史：24 小時
 const ANNOT_CACHE_TTL   = 2*60*1000;     // 護理備註：2 分鐘

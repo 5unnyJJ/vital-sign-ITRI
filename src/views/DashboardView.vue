@@ -130,7 +130,7 @@ import { useDashboardStore } from '@/stores/dashboard.js'
 import { sb, TABLE_LABELS } from '@/lib/supabase.js'
 import { trendSVG, initCursorDragNodes, sparklineSVG } from '@/utils/chart.js'
 import { avg, stdOf, anomalyLevel, filterWarmupMinutes, aggregateToMinutes, modeOf } from '@/utils/math.js'
-import { p2, todayStr, monthStr, escHtml } from '@/utils/format.js'
+import { p2, todayStr, monthStr, escHtml, fmtLocalDateTime } from '@/utils/format.js'
 import { loadDayCache, saveDayCache } from '@/utils/cache.js'
 
 const router = useRouter()
@@ -230,7 +230,9 @@ function computeDayStats(minuteRows) {
 }
 function setLastUpload(dm) {
   if (!dm) return
-  lastUploadTime.value = dm.slice(11, 16)
+  // 補上年月日：只顯示 HH:MM 時，隔天看歷史資料會誤以為是今天剛上傳的。
+  // 用 fmtLocalDateTime 而非 slice —— date_minute 是 timestamptz，切字串會拿到伺服器時區。
+  lastUploadTime.value = fmtLocalDateTime(dm)
   const diff = (Date.now() - new Date(dm).getTime()) / 60000
   lastUploadAgo.value = diff < 2 ? '（剛剛）' : `（${Math.round(diff)} 分前）`
   lastUploadFresh.value = diff < 5

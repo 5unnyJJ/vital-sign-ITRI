@@ -30,12 +30,12 @@
             class="ov-view-btn"
             :class="{ active: overviewMode === 'today' }"
             @click="setMode('today')"
-          >今日會員</button>
+          >今日會員<span class="ov-view-count">{{ todayCount }}</span></button>
           <button
             class="ov-view-btn"
             :class="{ active: overviewMode === 'all' }"
             @click="setMode('all')"
-          >全部會員</button>
+          >全部會員<span class="ov-view-count">{{ allCount }}</span></button>
         </div>
         <!-- LINE button -->
         <button class="btn-scan btn-line" @click="openLine" title="加入 LINE 健康小管家">
@@ -110,7 +110,7 @@
       </div>
 
       <!-- Empty state: no data -->
-      <div v-else-if="state === 'empty'" class="ov-empty">
+      <div v-else-if="state === 'empty' || (state === 'loaded' && !displayMembers.length)" class="ov-empty">
         <div class="ov-empty-icon">📭</div>
         <p>{{ overviewMode === 'today' ? '今日尚無會員資料' : '目前查無會員資料' }}</p>
         <small>{{ overviewMode === 'today' ? '若裝置已開機請稍後重新掃描' : '請先確認是否已有歷史會員量測資料' }}</small>
@@ -250,7 +250,7 @@ import { useNavStore } from '@/stores/nav.js'
 import { useAuthStore } from '@/stores/auth.js'
 import { useOverviewStore } from '@/stores/overview.js'
 import { sb, TABLE_LABELS, RPC_TABLE_MAP } from '@/lib/supabase.js'
-import { todayStr } from '@/utils/format.js'
+import { todayStr, fmtLocalDateTime } from '@/utils/format.js'
 import { avg, anomalyLevel } from '@/utils/math.js'
 import { loadScanCache, saveScanCache } from '@/utils/cache.js'
 import { trendSVG } from '@/utils/chart.js'
@@ -435,13 +435,13 @@ const sourceData = computed(() => {
   const today = todayGroups.value
   return (all && Object.keys(all).length) ? all : today
 })
+/* 今日會員 = 只有「今天真的有上傳資料」的人。
+   原本會 fallback 回全部會員（today 為空就回 base、或 base 疊 today），
+   導致兩個分頁看起來一模一樣，而且沒資料的人會顯示歷史資料的時間，
+   誤以為是今天剛上傳的。 */
 const displaySource = computed(() => {
   if (overviewMode.value !== 'today') return sourceData.value
-  const base = sourceData.value || {}
-  const today = todayGroups.value || {}
-  if (!Object.keys(base).length) return today
-  if (!Object.keys(today).length) return base
-  return { ...base, ...today }
+  return todayGroups.value || {}
 })
 const displayMembers = computed(() => {
   const src = displaySource.value
@@ -449,6 +449,13 @@ const displayMembers = computed(() => {
   const keys = Object.keys(src).filter(mid => !allowed || allowed.has(memberSearchToken(mid)))
   return keys.sort(memberSort)
 })
+
+function countOf(src) {
+  const allowed = getAllowedMemberTokenSet(navStore.currentTable)
+  return Object.keys(src || {}).filter(mid => !allowed || allowed.has(memberSearchToken(mid))).length
+}
+const todayCount = computed(() => countOf(todayGroups.value))
+const allCount = computed(() => countOf(sourceData.value))
 
 const headerTitle = computed(() => {
   const t = navStore.currentTable
@@ -460,8 +467,8 @@ const headerSubtitle = computed(() => {
   const members = displayMembers.value
   if (!members.length) return overviewMode.value === 'today' ? `${todayStr()} · 今日無資料` : '目前查無會員資料'
   return overviewMode.value === 'today'
-    ? `${todayStr()} · ${members.length} 位會員`
-    : `全部會員 · ${members.length} 位會員`
+    ? `${todayStr()} · 今天有上傳資料的 ${members.length} 位會員`
+    : `名冊內全部 ${members.length} 位會員 · 顯示各自最近一次資料`
 })
 
 // ── Card data helpers ─────────────────────────────────────
@@ -495,7 +502,11 @@ function cardOverallStatus(mid) {
   return 'ok'
 }
 function cardAvatarClass(mid) { return cardOverallStatus(mid) }
+/* 異常紅框（卡片外框變紅/橘）依使用者要求先關閉。
+   判讀邏輯保留，只是不再套用外框樣式；要恢復把下面改回 true 即可。 */
+const SHOW_ANOMALY_FRAME = false
 function cardStatusClass(mid) {
+  if (!SHOW_ANOMALY_FRAME) return ''
   const s = cardOverallStatus(mid)
   if (s === 'err') return 'status-red'
   if (s === 'warn') return 'status-orange'
@@ -513,8 +524,10 @@ function cardTimeLabel(mid) {
   if (!rows.length) return '--'
   const lastRow = rows.reduce((a, b) => (a.date_minute || '') > (b.date_minute || '') ? a : b)
   if (!lastRow.date_minute) return '--'
-  if (overviewMode.value === 'all') return '最近資料 ' + lastRow.date_minute.slice(0, 16).replace('T', ' ')
-  return '最後更新 ' + lastRow.date_minute.slice(11, 16) + ` · ${rows.length} 筆`
+  const stamp = fmtLocalDateTime(lastRow.date_minute)   // 依本地時區換算，不可用 slice
+  if (overviewMode.value === 'all') return '最近上傳 ' + stamp
+  const n = lastRow._todayCount ?? rows.length
+  return '最後上傳 ' + stamp + ` · ${n} 筆`
 }
 
 // ── Navigation ────────────────────────────────────────────
@@ -670,7 +683,8 @@ async function scanAndLoadCards() {
         if (!r.member_id || !isMemberIdValidForOrg(r.member_id, table)) return
         const row = { member_id: r.member_id, heartbeat: r.heartbeat, temp: r.temp, sbp: r.sbp, dbp: r.dbp, breath: r.breath, date_minute: r.latest_at }
         newAllGroups[r.member_id] = [row]
-        if (Number(r.today_count) > 0) newTodayGroups[r.member_id] = [row]
+        // RPC 回傳的是彙總單列，筆數另外由 today_count 帶，否則卡片會誤標「1 筆」
+        if (Number(r.today_count) > 0) newTodayGroups[r.member_id] = [{ ...row, _todayCount: Number(r.today_count) }]
       })
     } else {
       // Fallback: fetch today's data and latest rows
@@ -795,6 +809,7 @@ watch(() => navStore.currentTable, async (newTable, oldTable) => {
 .ov-title{font-size:22px;font-weight:800;letter-spacing:-.4px;}
 .ov-subtitle{font-size:14px;color:var(--text-dim);margin-top:3px;}
 .ov-freshness{font-size:12px;color:var(--text-light);margin-top:2px;}
+.ov-view-count{margin-left:5px;opacity:.75;font-variant-numeric:tabular-nums;}
 .ov-error-banner{margin-top:6px;padding:7px 12px;background:rgba(240,240,240,.85);border:1px solid var(--border);border-radius:var(--r-sm);font-size:12px;color:var(--text-mid);}
 .ov-header-right{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 
@@ -889,6 +904,22 @@ watch(() => navStore.currentTable, async (newTable, oldTable) => {
 
 @keyframes spin{to{transform:rotate(360deg)}}
 @media(max-width:768px){.ov-main{padding:16px;}.ov-header-right{gap:6px;}.member-grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));}}
+/* 手機：標題列的 7 顆按鈕原本一顆一行，資料被擠到兩個螢幕以下才看得到。
+   機構頁籤改成橫向捲動一行，功能鈕縮成兩欄。 */
+@media(max-width:600px){
+  .ov-main{padding:14px 14px 8px;}
+  .ov-title{font-size:18px;}
+  .ov-subtitle{font-size:13px;}
+  .ov-header{gap:10px;margin-bottom:14px;}
+  .ov-header-right{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .ov-inst-tabs{grid-column:1 / -1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+  .ov-inst-tabs::-webkit-scrollbar{display:none;}
+  .ov-inst-tabs .tab{flex:0 0 auto;white-space:nowrap;}
+  .ov-view-toggle{grid-column:1 / -1;}
+  .ov-view-btn{flex:1;padding:9px 6px;font-size:13px;}
+  .btn-scan{padding:9px 10px;font-size:13px;justify-content:center;margin-right:0!important;}
+  .member-grid{grid-template-columns:1fr;gap:12px;}
+}
 /* Compare mode */
 .btn-scan-active{background:var(--mint)!important;color:#fff!important;border-color:var(--mint)!important;}
 .btn-compare-go{background:var(--mint-dark)!important;color:#fff!important;}
