@@ -50,7 +50,7 @@ alter table public.nurse_reports
   add column if not exists category   text,
   add column if not exists updated_at timestamptz;
 
-comment on column public.nurse_reports.category   is '回報分類：觀察／裝置誤判／裝置中斷';
+comment on column public.nurse_reports.category   is '回報分類：觀察／裝置誤判／裝置中斷／其他，或護理人員自行輸入的短描述（前端上限 20 字，不設 CHECK 約束）';
 comment on column public.nurse_reports.updated_at is '最後編輯時間，由 trigger 維護';
 
 

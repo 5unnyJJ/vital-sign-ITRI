@@ -162,10 +162,17 @@
           v-for="c in ANNOT_CATEGORIES"
           :key="c"
           class="annot-cat-btn"
-          :class="{ active: annotForm.category === c }"
-          @click="annotForm.category = c"
+          :class="{ active: !customCatActive && annotForm.category === c }"
+          @click="pickPresetCategory(c)"
         >{{ c }}</button>
       </div>
+      <input
+        class="annot-cat-input"
+        :class="{ active: customCatActive }"
+        v-model="annotForm.customCategory"
+        maxlength="20"
+        placeholder="或自行輸入狀況，例：電極片脫落、皮膚紅腫"
+      >
 
       <label class="annot-field-label">嚴重度</label>
       <div class="annot-cat-btns">
@@ -296,7 +303,14 @@ const ANNOT_SEVERITIES = [
 ]
 const annotModalOpen = ref(false)
 const annotEditingId = ref(null)
-const annotForm = ref({ category: '觀察', severity: 1, text: '' })
+const annotForm = ref({ category: '觀察', customCategory: '', severity: 1, text: '' })
+/* 自訂分類一有字就蓋過按鈕選項 —— 按鈕只是常用值的捷徑，不是唯一選擇 */
+const customCatActive = computed(() => !!annotForm.value.customCategory.trim())
+const effectiveCategory = computed(() => annotForm.value.customCategory.trim() || annotForm.value.category)
+function pickPresetCategory(c) {
+  annotForm.value.category = c
+  annotForm.value.customCategory = ''   // 點按鈕視為放棄自訂
+}
 const annotSaving = ref(false)
 const annotSaveError = ref('')
 const annotDeleteTarget = ref(null)
@@ -621,14 +635,22 @@ function canEditAnnot(a) {
 
 function openAnnotCreate() {
   annotEditingId.value = null
-  annotForm.value = { category: '觀察', severity: 1, text: '' }
+  annotForm.value = { category: '觀察', customCategory: '', severity: 1, text: '' }
   annotSaveError.value = ''
   annotModalOpen.value = true
 }
 
 function openAnnotEdit(a) {
   annotEditingId.value = a.id
-  annotForm.value = { category: a.category || '觀察', severity: a.severity ?? 1, text: a.text || '' }
+  // 舊紀錄的分類若不在預設清單裡（護理人員自己打的），回填到自訂欄位而不是硬套成「觀察」
+  const cat = a.category || '觀察'
+  const isPreset = ANNOT_CATEGORIES.includes(cat)
+  annotForm.value = {
+    category: isPreset ? cat : '觀察',
+    customCategory: isPreset ? '' : cat,
+    severity: a.severity ?? 1,
+    text: a.text || '',
+  }
   annotSaveError.value = ''
   annotModalOpen.value = true
 }
@@ -654,7 +676,7 @@ async function saveAnnot() {
       const { error } = await sb.from('nurse_reports')
         .update({
           content:  text,
-          category: annotForm.value.category,
+          category: effectiveCategory.value,
           severity: annotForm.value.severity,
         })
         .eq('id', annotEditingId.value)
@@ -665,7 +687,7 @@ async function saveAnnot() {
         table_name: navStore.currentTable,
         member_id:  memberId.value,
         content:    text,
-        category:   annotForm.value.category,
+        category:   effectiveCategory.value,
         severity:   annotForm.value.severity,
       })
       if (error) throw error
@@ -907,6 +929,10 @@ watch(() => route.params.id, async (newId) => {
 .annot-cat-btn{border:1.5px solid var(--border-light);background:transparent;border-radius:var(--r-md);
   font-size:12px;padding:6px 12px;cursor:pointer;color:var(--text-mid);transition:all .15s;}
 .annot-cat-btn.active{background:var(--mint-xlight);border-color:var(--mint-mid);color:var(--mint-dark);font-weight:700;}
+.annot-cat-input{width:100%;margin-top:8px;border:1.5px solid var(--border-light);border-radius:var(--r-md);
+  padding:7px 10px;font-size:12px;font-family:inherit;color:var(--text-mid);background:transparent;box-sizing:border-box;}
+.annot-cat-input:focus{outline:none;border-color:var(--mint-mid);}
+.annot-cat-input.active{background:var(--mint-xlight);border-color:var(--mint-mid);color:var(--mint-dark);font-weight:700;}
 .annot-textarea{width:100%;border:1.5px solid var(--border-light);border-radius:var(--r-md);padding:10px;
   font-size:13px;font-family:inherit;line-height:1.5;resize:vertical;color:var(--text-mid);background:transparent;box-sizing:border-box;}
 .annot-textarea:focus{outline:none;border-color:var(--mint-mid);}
