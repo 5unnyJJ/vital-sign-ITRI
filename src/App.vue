@@ -33,10 +33,14 @@
       </div>
 
       <div class="topbar-right">
-        <div class="rt-badge" :class="{ active: rtActive }">
+        <div class="rt-badge" :class="{ active: rtActive, connecting: rtConnecting }"
+          :title="rtActive ? '即時連線中：裝置上傳新資料時，畫面會收到通知' : rtConnecting ? '正在建立即時連線…' : '即時連線中斷：資料不會自動更新，請重新整理頁面'">
           <span class="rt-dot" :class="{ pulse: rtActive }"></span>
-          <span>{{ rtActive ? '即時' : '離線' }}</span>
+          <span>{{ rtActive ? '即時' : rtConnecting ? '連線中' : '已斷線' }}</span>
         </div>
+        <button class="btn-fontsize" type="button" @click="cycleFontSize" :title="`調整字體大小（目前：${fontSizeLabel}）`" aria-label="調整字體大小">
+          A<small>A</small>
+        </button>
         <div class="user-chip">
           <div class="user-avatar">{{ userInitial }}</div>
           <span>{{ authStore.userEmail }}</span>
@@ -87,8 +91,8 @@
           <button class="sidebar-nav-btn" :class="{ active: route.path === '/dashboard' && navStore.currentView === 'month' }" @click="navToDash('month')">
             <span class="snb-icon">📆</span>月視圖
           </button>
-          <button class="sidebar-nav-btn" :class="{ active: route.path === '/posture' }" @click="navTo('/posture')">
-            <span class="snb-icon">🧘</span>動作姿態統計
+          <button class="sidebar-nav-btn" :class="{ active: route.path === '/stats' }" @click="navToStats">
+            <span class="snb-icon">📊</span>生理統計分析
           </button>
           <button class="sidebar-nav-btn" :class="{ active: route.path.startsWith('/hf') }" @click="navTo('/hf')">
             <span class="snb-icon">🫀</span>心衰生理資料
@@ -99,6 +103,19 @@
           <div class="sidebar-section-label">設定</div>
           <button class="sidebar-nav-btn" @click="cycleFontSize">
             <span class="snb-icon">🔤</span>調整字體 ({{ fontSizeLabel }})
+          </button>
+        </div>
+        <div class="sidebar-divider"></div>
+        <div class="sidebar-section">
+          <div class="sidebar-section-label">說明</div>
+          <button class="sidebar-nav-btn" @click="openHelp('guide')">
+            <span class="snb-icon">📖</span>操作說明
+          </button>
+          <button class="sidebar-nav-btn" @click="openHelp('line')">
+            <span class="snb-icon">💬</span>語音小管家（LINE）
+          </button>
+          <button class="sidebar-nav-btn" @click="openHelp('tour')">
+            <span class="snb-icon">🧭</span>重新看新手導覽
           </button>
         </div>
       </div>
@@ -126,11 +143,11 @@
       <button class="bnav-btn" :class="{ active: route.path === '/dashboard' }" @click="router.push('/dashboard')">
         <span class="bnav-icon">📊</span><span>資料</span>
       </button>
-      <button class="bnav-btn" :class="{ active: route.path === '/posture' }" @click="router.push('/posture')">
-        <span class="bnav-icon">🏃</span><span>姿態</span>
+      <button class="bnav-btn" :class="{ active: route.path === '/stats' }" @click="navToStats">
+        <span class="bnav-icon">📈</span><span>統計</span>
       </button>
       <button class="bnav-btn" @click="sidebarOpen = true">
-        <span class="bnav-icon">⚙️</span><span>設定</span>
+        <span class="bnav-icon">☰</span><span>選單</span>
       </button>
     </nav>
   </div>
@@ -141,16 +158,20 @@ import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter, useRoute, RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores/auth.js'
 import { useNavStore } from '@/stores/nav.js'
+import { useDashboardStore } from '@/stores/dashboard.js'
 import { sb, TABLE_LABELS } from '@/lib/supabase.js'
 
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
 const navStore = useNavStore()
+const dashStore = useDashboardStore()
 
 const base = import.meta.env.BASE_URL
 const sidebarOpen = ref(false)
 const rtActive = ref(false)
+// 剛登入時連線還沒建立，不該顯示成紅色「已斷線」
+const rtConnecting = ref(true)
 
 // ── Realtime subscription ─────────────────────────────────
 let rtChannel = null
@@ -160,12 +181,14 @@ function subscribeRealtime(table) {
   if (rtChannel && rtTable === table) return
   if (rtChannel) { sb.removeChannel(rtChannel); rtChannel = null }
   rtTable = table
+  rtConnecting.value = true
   rtChannel = sb.channel(`rt-${table}`)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table }, () => {
       rtActive.value = true
     })
     .subscribe(status => {
       rtActive.value = status === 'SUBSCRIBED'
+      rtConnecting.value = false
     })
 }
 
@@ -231,6 +254,21 @@ function switchTable(name) {
 function navTo(path) {
   sidebarOpen.value = false
   router.push(path)
+}
+
+// 統計頁沿用目前看的會員；沒有就讓統計頁自己請使用者選
+function navToStats() {
+  sidebarOpen.value = false
+  if (route.path === '/stats') return   // 已在統計頁，保留網址上的會員與日期
+  const m = route.params.id || dashStore.currentMemberId
+  router.push({ path: '/stats', query: m && m !== 'ALL' ? { member: m } : {} })
+}
+
+// 說明類功能的彈窗放在總覽頁；從其他頁點選時先回總覽再開
+function openHelp(kind) {
+  sidebarOpen.value = false
+  navStore.helpRequest = { kind, at: Date.now() }
+  if (route.path !== '/overview') router.push('/overview')
 }
 
 function navToDash(view) {
@@ -346,6 +384,8 @@ button, select { font-family: inherit; cursor: pointer; }
   background: rgba(239, 68, 68, .1); color: #b85450; border: 1px solid rgba(184, 84, 80, .2);
 }
 .rt-badge.active { background: rgba(94, 158, 114, .12); color: #2d6b40; border-color: rgba(94, 158, 114, .25); }
+.rt-badge.connecting { background: #f2f4f3; color: var(--text-dim); border-color: var(--border); }
+.rt-badge.connecting .rt-dot { background: var(--text-light); }
 .rt-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .rt-dot.pulse { animation: rtpulse 1.2s ease infinite; }
 @keyframes rtpulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.8); } }
@@ -354,6 +394,9 @@ button, select { font-family: inherit; cursor: pointer; }
 .user-chip span { font-size: 13px; color: var(--text-mid); font-weight: 500; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .btn-logout { padding: 7px 15px; background: transparent; border: 1.5px solid var(--border); border-radius: var(--r-sm); color: var(--text-dim); font-size: 13px; transition: all .18s; }
 .btn-logout:hover { border-color: var(--red); color: var(--red); background: var(--red-light); }
+.btn-fontsize { height: 32px; min-width: 38px; padding: 0 8px; display: inline-flex; align-items: baseline; justify-content: center; gap: 1px; background: #fff; border: 1.5px solid var(--border); border-radius: var(--r-sm); color: var(--text-mid); font-size: 15px; font-weight: 700; line-height: 28px; }
+.btn-fontsize small { font-size: 11px; }
+.btn-fontsize:hover { border-color: var(--mint); color: var(--mint-dark); background: var(--mint-xlight); }
 .tab { display: flex; align-items: center; gap: 6px; padding: 8px 18px; background: var(--surface); border: 1.5px solid var(--border); border-radius: 40px; color: var(--text-dim); font-size: 13px; font-weight: 500; transition: all .18s; white-space: nowrap; box-shadow: var(--shadow-sm); }
 .tab:hover { border-color: var(--mint); color: var(--mint-dark); background: var(--mint-xlight); }
 .tab.active { background: var(--mint); border-color: var(--mint); color: #fff; box-shadow: 0 3px 12px rgba(122, 170, 150, .38); }

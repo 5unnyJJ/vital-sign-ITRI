@@ -25,6 +25,8 @@
 
         <!-- Form -->
         <div class="login-form">
+          <!-- 手機版隱藏了左側品牌欄，這裡補一個小標誌 -->
+          <div class="login-mobile-brand"><img :src="wordmarkSrc" alt="VitalLily"></div>
           <h2>歡迎回來</h2>
           <p class="sub">請登入以存取 VitalLily 健康資料平台</p>
 
@@ -53,12 +55,16 @@
           <div class="field">
             <label>密碼</label>
             <div class="pw-wrap">
+              <!-- 提示字原本是「••••••••」，看起來像已經自動填好密碼 -->
               <input
                 :type="showPassword ? 'text' : 'password'"
                 v-model="password"
-                placeholder="••••••••"
+                placeholder="請輸入密碼"
                 autocomplete="current-password"
                 @keydown.enter="doLogin"
+                @keydown="checkCaps"
+                @keyup="checkCaps"
+                @blur="capsOn = false"
               >
               <button
                 type="button"
@@ -70,16 +76,18 @@
               >{{ showPassword ? '🙈' : '👁' }}</button>
             </div>
           </div>
+          <div v-if="capsOn" class="caps-hint" role="status">⇪ 大寫鎖定（Caps Lock）已開啟，密碼有分大小寫</div>
           <div class="remember-row">
             <input type="checkbox" id="remember" v-model="remember">
             <label for="remember">
-              記住帳號<span style="font-size:11px;color:var(--text-light);margin-left:4px;">（僅儲存 Email，不含密碼）</span>
+              記住帳號<span style="font-size:11.5px;color:var(--text-dim);margin-left:4px;">（僅儲存 Email，不含密碼）</span>
             </label>
           </div>
           <button class="btn-login" :disabled="loading" @click="doLogin">
             <span>{{ loading ? loginBtnText : '登入' }}</span>
             <span v-if="!loading" class="btn-login-arrow" aria-hidden="true">→</span>
           </button>
+          <p class="forgot-hint">忘記密碼？請聯絡所屬機構的系統管理員協助重設。</p>
         </div>
       </div>
 
@@ -107,6 +115,8 @@ const loading = ref(false)
 const loginBtnText = ref('登入')
 const errorMsg = ref('')
 const showSessionBanner = ref(false)
+const capsOn = ref(false)
+function checkCaps(e) { if (e.getModifierState) capsOn.value = e.getModifierState('CapsLock') }
 const sessionEmail = ref('')
 let resumeSessionData = null
 
@@ -765,5 +775,38 @@ onMounted(() => {
   .login-form {
     padding: 42px 24px 62px;
   }
+  .login-form .login-mobile-brand {
+    display: inline-flex;
+  }
+}
+
+/* 手機版品牌標誌：文字標是淺薄荷色，放在與左側品牌欄同色的深藍底上 */
+.login-mobile-brand {
+  display: none;
+  align-self: flex-start;
+  margin-bottom: 18px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #3b4f7a, #24335a);
+}
+.login-mobile-brand img {
+  height: 26px;
+  width: auto;
+  display: block;
+}
+.caps-hint {
+  margin: -6px 0 12px;
+  font-size: 12.5px;
+  color: #8a5a2b;
+  background: #faf1e6;
+  border: 1px solid #f0dcc4;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.forgot-hint {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+  text-align: center;
 }
 </style>

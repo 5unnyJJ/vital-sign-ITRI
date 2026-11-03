@@ -6,5 +6,7 @@ export const useNavStore = defineStore('nav', () => {
   const currentView = ref('day')
   const currentTable = ref(null)
   const currentPage = ref(0)
-  return { currentScreen, currentView, currentTable, currentPage }
+  // 側欄「說明」項目要求總覽頁開啟對應彈窗：{ kind: 'guide' | 'line' | 'tour', at }
+  const helpRequest = ref(null)
+  return { currentScreen, currentView, currentTable, currentPage, helpRequest }
 })

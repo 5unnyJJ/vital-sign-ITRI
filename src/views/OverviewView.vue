@@ -1,18 +1,18 @@
 <template>
   <div class="ov-main">
     <!-- Header -->
-    <div class="ov-header">
+    <div class="ov-header ov-panel">
       <div class="ov-title-group">
         <div class="ov-title">{{ headerTitle }}</div>
         <div class="ov-subtitle">{{ headerSubtitle }}</div>
-        <div v-if="freshnessText" class="ov-freshness" style="font-size:12px;color:var(--text-light);margin-top:2px;">{{ freshnessText }}</div>
+        <div v-if="freshnessText" class="ov-freshness">{{ freshnessText }}</div>
         <div v-if="errorBanner" class="ov-error-banner">
           {{ errorBanner }}
           <span style="cursor:pointer;text-decoration:underline;margin-left:8px;" @click="retryLoad">重試</span>
         </div>
       </div>
       <div class="ov-header-right">
-        <!-- Institution tabs -->
+        <!-- Institution tabs：桌機已在頂欄，這裡只在手機顯示 -->
         <div class="ov-inst-tabs" v-if="authStore.tables.length > 1">
           <button
             v-for="t in authStore.tables"
@@ -29,76 +29,96 @@
           <button
             class="ov-view-btn"
             :class="{ active: overviewMode === 'today' }"
+            title="今天有上傳過資料的會員"
             @click="setMode('today')"
-          >今日會員<span class="ov-view-count">{{ todayCount }}</span></button>
+          >今日會員<span class="ov-view-count">{{ state === 'loading' && !todayCount ? '…' : todayCount }}</span></button>
           <button
             class="ov-view-btn"
             :class="{ active: overviewMode === 'all' }"
+            title="機構名冊上的全部會員，顯示各自最近一次資料"
             @click="setMode('all')"
-          >全部會員<span class="ov-view-count">{{ allCount }}</span></button>
+          >全部會員<span class="ov-view-count">{{ state === 'loading' && !allCount ? '…' : allCount }}</span></button>
         </div>
-        <!-- LINE button -->
-        <button class="btn-scan btn-line" @click="openLine" title="加入 LINE 健康小管家">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63h2.386c.349 0 .63.285.63.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.627-.63.349 0 .631.285.631.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.281.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
-          語音小管家
-        </button>
-        <!-- 操作說明 -->
-        <button class="btn-scan" @click="guideModalOpen = true" title="掃描 QR code 查看操作說明" style="margin-right:6px;">
-          📖 操作說明
-        </button>
-        <!-- HF button -->
-        <button class="btn-scan" @click="router.push('/hf')" title="心衰生理資料模組" style="margin-right:6px;">
-          🫀 心衰資料
-        </button>
         <!-- Compare mode -->
-        <button class="btn-scan" :class="{ 'btn-scan-active': compareMode }" @click="toggleCompareMode" title="選擇多位成員進行同時監測" style="margin-right:6px;">
-          ⚖️ {{ compareMode ? `已選 ${compareSet.size} 位` : '多人監測' }}
+        <button class="btn-scan" :class="{ 'btn-scan-active': compareMode }" @click="toggleCompareMode" title="選擇多位會員，並排比較今日數值">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>
+          {{ compareMode ? `已選 ${compareSet.size} 位` : '多人監測' }}
         </button>
-        <button v-if="compareMode && compareSet.size >= 2" class="btn-scan btn-compare-go" @click="openCompareModal" style="margin-right:6px;">
+        <button v-if="compareMode && compareSet.size >= 2" class="btn-scan btn-compare-go" @click="openCompareModal">
           查看比較 →
         </button>
         <!-- Scan button -->
-        <button class="btn-scan" :disabled="scanning" @click="rescan">
+        <button class="btn-scan" :disabled="scanning" @click="rescan" title="重新向資料庫讀取最新資料">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" :style="scanning ? 'animation:spin .7s linear infinite' : ''">
             <polyline points="23 4 23 10 17 10"/>
             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
           </svg>
           重新掃描
         </button>
+        <!-- 說明：語音小管家、操作說明、新手導覽收在同一個選單 -->
+        <div class="ov-help" ref="helpEl">
+          <button class="btn-scan" :aria-expanded="helpOpen" @click="helpOpen = !helpOpen">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            說明
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div v-if="helpOpen" class="ov-help-menu" role="menu">
+            <button role="menuitem" @click="helpOpen = false; guideModalOpen = true">操作說明<small>簡報</small></button>
+            <button role="menuitem" @click="helpOpen = false; openLine()">語音小管家<small>LINE</small></button>
+            <button role="menuitem" @click="helpOpen = false; showTour = true">新手導覽<small>3 步驟</small></button>
+          </div>
+        </div>
       </div>
     </div>
 
+    <!-- 第一次使用的導覽；看過就不再出現，側欄「說明」可再打開 -->
+    <div v-if="showTour" class="ov-tour ov-panel">
+      <div class="ov-tour-head">
+        <b>第一次使用？三個步驟快速上手</b>
+        <button class="ov-tour-close" @click="dismissTour" aria-label="關閉導覽">知道了</button>
+      </div>
+      <ol class="ov-tour-steps">
+        <li><span>1</span><div><b>選機構</b>畫面上方的機構標籤可以切換診所或醫院。</div></li>
+        <li><span>2</span><div><b>今日會員／全部會員</b>「今日」只列今天有上傳資料的人；「全部」是名冊上所有會員。</div></li>
+        <li><span>3</span><div><b>點卡片看詳情</b>進入後可看趨勢圖、數值摘要，也能切到「生理統計分析」。</div></li>
+      </ol>
+    </div>
+
+    <!-- 搜尋、狀態篩選、排序 -->
+    <div v-if="state === 'loaded' && sourceCount" class="ov-filter ov-panel">
+      <div class="ov-search">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input v-model="searchQ" placeholder="搜尋編號，例如 19" aria-label="搜尋會員編號">
+      </div>
+      <!-- 異常／注意等臨床判定尚未訂標準，先只依「有沒有數值」篩選 -->
+      <div class="ov-chips">
+        <button v-for="c in dataChips" :key="c.v" class="ov-chip" :class="[{ on: statusFilter === c.v }, 'chip-' + c.v]"
+          :title="c.tip" @click="statusFilter = c.v">
+          <i v-if="c.v !== 'all'"></i>{{ c.label }}<span class="num">{{ c.n }}</span>
+        </button>
+      </div>
+      <label class="ov-sort">排序
+        <select v-model="sortBy">
+          <option value="id">編號</option>
+          <option value="recent">最後上傳（新→舊）</option>
+        </select>
+      </label>
+    </div>
+
     <!-- Scan progress -->
-    <div class="ov-scan-label" :class="{ hidden: !scanning && !scanLabel }">{{ scanLabel }}</div>
+    <div v-if="scanning" class="ov-scan-label">{{ scanLabel }}</div>
     <div class="ov-scan-bar-wrap" :class="{ hidden: !scanning }">
       <div class="ov-scan-bar" :style="`width:${scanPct}%`"></div>
     </div>
 
     <!-- Member grid -->
     <div class="member-grid">
-      <!-- Loading skeletons -->
-      <template v-if="skeletonIds.length > 0 && state === 'loading'">
-        <div
-          v-for="mid in skeletonIds"
-          :key="'skel-' + mid"
-          class="member-card skel-card"
-        >
-          <div class="mc-head">
-            <div class="mc-avatar ok">{{ (mid[0] || '?').toUpperCase() }}</div>
-            <div class="mc-info">
-              <div class="mc-id">{{ mid }}</div>
-            </div>
-          </div>
-          <div class="mc-vitals">
-            <div v-for="lbl in ['心跳','收縮壓','體溫','呼吸']" :key="lbl" class="mc-vital">
-              <div class="mc-vital-label">{{ lbl }}</div>
-              <div class="mc-vital-val" style="color:var(--text-dim)">--</div>
-            </div>
-          </div>
-          <div class="mc-footer">
-            <span class="mc-time">資料載入中…</span>
-            <span class="mc-arrow">查看詳情</span>
-          </div>
+      <!-- Loading skeletons：不帶編號，避免先閃出全部名冊再縮成今日幾位 -->
+      <template v-if="state === 'loading' && !displayMembers.length">
+        <div v-for="n in 6" :key="'skel-' + n" class="member-card skel-card">
+          <div class="skel-line w40"></div>
+          <div class="skel-line w70"></div>
+          <div class="skel-line w55"></div>
         </div>
       </template>
 
@@ -110,14 +130,22 @@
       </div>
 
       <!-- Empty state: no data -->
-      <div v-else-if="state === 'empty' || (state === 'loaded' && !displayMembers.length)" class="ov-empty">
+      <div v-else-if="state === 'empty' || (state === 'loaded' && !sourceCount)" class="ov-empty">
         <div class="ov-empty-icon">📭</div>
-        <p>{{ overviewMode === 'today' ? '今日尚無會員資料' : '目前查無會員資料' }}</p>
-        <small>{{ overviewMode === 'today' ? '若裝置已開機請稍後重新掃描' : '請先確認是否已有歷史會員量測資料' }}</small>
+        <p>{{ overviewMode === 'today' ? '今天還沒有會員上傳資料' : '目前查無會員資料' }}</p>
+        <small v-if="overviewMode === 'today'">裝置開機並配戴後，資料約需數分鐘才會出現；可稍後按「重新掃描」。</small>
+        <small v-else>請先確認這個機構是否已有會員的量測資料。</small>
+        <button v-if="overviewMode === 'today' && allCount" class="ov-empty-btn" @click="setMode('all')">改看全部會員（{{ allCount }} 位）</button>
+      </div>
+
+      <!-- 篩選後沒有符合的 -->
+      <div v-else-if="state === 'loaded' && !displayMembers.length" class="ov-empty">
+        <p>沒有符合條件的會員</p>
+        <button class="ov-empty-btn" @click="searchQ = ''; statusFilter = 'all'">清除搜尋與篩選</button>
       </div>
 
       <!-- Member cards -->
-      <template v-else-if="state === 'loaded' || state === 'loading'">
+      <template v-else>
         <div
           v-for="mid in displayMembers"
           :key="mid"
@@ -126,39 +154,39 @@
           @click="compareMode ? toggleCompareSelect(mid) : goDetail(mid)"
         >
           <div class="mc-head">
-            <div class="mc-avatar" :class="cardAvatarClass(mid)">{{ (mid[0] || '?').toUpperCase() }}</div>
-            <div class="mc-info">
-              <div class="mc-id" :title="mid">{{ mid }}</div>
-              <div class="mc-status-badge" :class="cardAvatarClass(mid)">{{ cardStatusLabel(mid) }}</div>
-            </div>
+            <div class="mc-id" :title="mid">{{ mid }}</div>
+            <div v-if="!hasValues(mid)" class="mc-status-badge empty">{{ cardRows(mid).length ? '無數值' : '無資料' }}</div>
           </div>
           <div class="mc-vitals">
             <div class="mc-vital">
               <div class="mc-vital-label">心跳</div>
-              <div class="mc-vital-val" :class="vitalColorClass('heartbeat', cardVal(mid, 'heartbeat'))">
-                {{ fmtVal(cardVal(mid, 'heartbeat')) }}
+              <div class="mc-vital-val">
+                {{ fmtVal(cardVal(mid, 'heartbeat')) }}<small v-if="cardVal(mid, 'heartbeat') != null">bpm</small>
               </div>
             </div>
             <div class="mc-vital">
               <div class="mc-vital-label">收縮壓</div>
-              <div class="mc-vital-val" :class="vitalColorClass('sbp', cardVal(mid, 'sbp'))">
-                {{ fmtVal(cardVal(mid, 'sbp')) }}
+              <div class="mc-vital-val">
+                {{ fmtVal(cardVal(mid, 'sbp')) }}<small v-if="cardVal(mid, 'sbp') != null">mmHg</small>
               </div>
             </div>
             <div class="mc-vital">
-              <div class="mc-vital-label">體溫</div>
-              <div class="mc-vital-val" :class="vitalColorClass('temp', cardVal(mid, 'temp'))">
-                {{ fmtTemp(cardVal(mid, 'temp')) }}
-              </div>
+              <div class="mc-vital-label" title="穿戴裝置量測的皮膚表面溫度，不是核心體溫">膚溫</div>
+              <div class="mc-vital-val">{{ fmtTemp(cardVal(mid, 'temp')) }}</div>
             </div>
             <div class="mc-vital">
               <div class="mc-vital-label">呼吸</div>
-              <div class="mc-vital-val">{{ fmtVal(cardVal(mid, 'breath')) }}</div>
+              <div class="mc-vital-val">{{ fmtVal(cardVal(mid, 'breath')) }}<small v-if="cardVal(mid, 'breath') != null">rpm</small></div>
             </div>
           </div>
           <div class="mc-footer">
-            <span class="mc-time">{{ cardTimeLabel(mid) }}</span>
-            <span class="mc-arrow">查看詳情</span>
+            <span class="mc-time" :title="cardTimeFull(mid)">
+              <i class="mc-live" :class="cardLive(mid) ? 'on' : 'off'"></i>{{ cardTimeLabel(mid) }}
+            </span>
+            <span class="mc-links" v-if="!compareMode">
+              <button class="mc-link" @click.stop="goStats(mid)" title="生理統計分析">統計</button>
+              <button class="mc-link strong" @click.stop="goDetail(mid)">詳情 →</button>
+            </span>
           </div>
         </div>
       </template>
@@ -212,6 +240,7 @@
       <div class="line-modal-body">
         <img :src="guideQrSrc" alt="操作說明 QR code" class="line-qr" width="200" height="200" />
         <p class="line-hint">用手機掃描 QR code 查看完整操作說明</p>
+        <a :href="GUIDE_URL" target="_blank" rel="noopener" class="line-desktop-btn">🖥 在這台電腦開啟</a>
       </div>
     </div>
   </div>
@@ -242,15 +271,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import QRCode from 'qrcode'
 import guideQrSrc from '@/assets/qr-user-guide.png'
 import { useRouter } from 'vue-router'
 import { useNavStore } from '@/stores/nav.js'
 import { useAuthStore } from '@/stores/auth.js'
 import { useOverviewStore } from '@/stores/overview.js'
+import { useDashboardStore } from '@/stores/dashboard.js'
 import { sb, TABLE_LABELS, RPC_TABLE_MAP } from '@/lib/supabase.js'
-import { todayStr, fmtLocalDateTime } from '@/utils/format.js'
+import { todayStr, fmtLocalDateTime, fmtLocalTime } from '@/utils/format.js'
 import { avg, anomalyLevel } from '@/utils/math.js'
 import { loadScanCache, saveScanCache } from '@/utils/cache.js'
 import { trendSVG } from '@/utils/chart.js'
@@ -259,10 +289,18 @@ const router = useRouter()
 const navStore = useNavStore()
 const authStore = useAuthStore()
 const overviewStore = useOverviewStore()
+const dashStore = useDashboardStore()
 
 // ── State ──────────────────────────────────────────────────
 const state = ref('idle')           // 'idle' | 'loading' | 'loaded' | 'empty'
-const overviewMode = ref('today')   // 'today' | 'all'
+// 今日／全部、排序方式記住上次的選擇；狀態篩選與搜尋不記，避免下次進來有人被藏起來
+const overviewMode = ref(['today', 'all'].includes(readLS('vd_ov_mode')) ? readLS('vd_ov_mode') : 'today')   // 'today' | 'all'
+const searchQ = ref('')
+const statusFilter = ref('all')     // 'all' | 'has' | 'empty'
+const sortBy = ref(['id', 'recent'].includes(readLS('vd_ov_sort')) ? readLS('vd_ov_sort') : 'id')
+watch(sortBy, v => writeLS('vd_ov_sort', v))
+const now = ref(Date.now())         // 每分鐘更新，讓「N 分鐘前」會跟著走
+let nowTimer = null
 const scanning = ref(false)
 const scanPct = ref(0)
 const scanLabel = ref('')
@@ -297,8 +335,29 @@ function isMobileDevice() {
 const lineModalOpen = ref(false)
 const qrCanvas = ref(null)
 
-// 操作說明 QR（外部提供的圖檔，非程式產生）
+// 操作說明 QR（外部提供的圖檔，非程式產生）；網址取自該 QR，桌機可直接點開
 const guideModalOpen = ref(false)
+const GUIDE_URL = 'https://docs.google.com/presentation/d/1TX7-bNAzDJ0VlYCjhI2hoF5gyo8nelvs/edit?usp=drive_link&ouid=111533476842897335146&rtpof=true&sd=true'
+
+// 說明選單、新手導覽
+const helpOpen = ref(false)
+const helpEl = ref(null)
+const TOUR_KEY = 'vd_tour_seen_v1'
+const showTour = ref(!readLS(TOUR_KEY))
+function dismissTour() { showTour.value = false; writeLS(TOUR_KEY, '1') }
+function onDocClick(e) { if (helpOpen.value && helpEl.value && !helpEl.value.contains(e.target)) helpOpen.value = false }
+// 側欄「說明」從其他頁點過來時，由這裡開對應的彈窗
+watch(() => navStore.helpRequest, req => {
+  if (!req) return
+  if (req.kind === 'guide') guideModalOpen.value = true
+  else if (req.kind === 'line') openLine()
+  else if (req.kind === 'tour') showTour.value = true
+  navStore.helpRequest = null
+}, { immediate: true })
+
+// localStorage 在私密模式或被封鎖時會丟例外，偏好設定讀寫失敗就用預設值
+function readLS(k) { try { return localStorage.getItem(k) } catch { return null } }
+function writeLS(k, v) { try { localStorage.setItem(k, v) } catch { /* 無法保存偏好不影響功能 */ } }
 
 /* 桌面版 LINE 的自訂協定。官方文件宣告 URL scheme「不支援 PC」，
    但 Windows/macOS 的 LINE 用戶端實際上仍註冊了 line:// handler
@@ -443,11 +502,32 @@ const displaySource = computed(() => {
   if (overviewMode.value !== 'today') return sourceData.value
   return todayGroups.value || {}
 })
-const displayMembers = computed(() => {
+const baseMembers = computed(() => {
   const src = displaySource.value
   const allowed = getAllowedMemberTokenSet(navStore.currentTable)
   const keys = Object.keys(src).filter(mid => !allowed || allowed.has(memberSearchToken(mid)))
   return keys.sort(memberSort)
+})
+const sourceCount = computed(() => baseMembers.value.length)
+/* 異常／注意等臨床判定還沒訂標準，總覽先不做判定，只區分「有沒有數值」 */
+function hasValues(mid) {
+  return ['heartbeat', 'sbp', 'temp', 'breath'].some(k => { const v = cardVal(mid, k); return v !== null && v !== undefined })
+}
+const displayMembers = computed(() => {
+  const q = memberSearchToken(searchQ.value)
+  let list = baseMembers.value.filter(mid => !q || memberSearchToken(mid).includes(q))
+  if (statusFilter.value === 'has') list = list.filter(hasValues)
+  else if (statusFilter.value === 'empty') list = list.filter(mid => !hasValues(mid))
+  if (sortBy.value === 'recent') list = [...list].sort((a, b) => (lastStamp(b) || '').localeCompare(lastStamp(a) || ''))
+  return list
+})
+const dataChips = computed(() => {
+  const has = baseMembers.value.filter(hasValues).length
+  return [
+    { v: 'all', label: '全部', n: baseMembers.value.length, tip: '顯示全部會員' },
+    { v: 'has', label: '有數值', n: has, tip: '心跳、收縮壓、膚溫、呼吸至少一項有值' },
+    { v: 'empty', label: '無數值', n: baseMembers.value.length - has, tip: '有上傳紀錄但四項都沒有值，或從未上傳' },
+  ]
 })
 
 function countOf(src) {
@@ -496,6 +576,8 @@ function cardOverallStatus(mid) {
   const temp = cardVal(mid, 'temp')
   const rows = cardRows(mid)
   if (!rows.length) return 'none'
+  // 有上傳紀錄但四項都沒值時，原本會顯示「正常」，容易誤會
+  if ([hb, sbp, temp, cardVal(mid, 'breath')].every(v => v === null || v === undefined)) return 'empty'
   const levels = [anomalyLevel('heartbeat', hb), anomalyLevel('sbp', sbp), anomalyLevel('temp', temp)].filter(l => l !== 'neutral' && l !== 'green')
   if (levels.includes('red')) return 'err'
   if (levels.includes('orange')) return 'warn'
@@ -517,24 +599,51 @@ function cardStatusLabel(mid) {
   if (s === 'err') return '異常'
   if (s === 'warn') return '注意'
   if (s === 'none') return '無資料'
+  if (s === 'empty') return '無數值'
   return '正常'
 }
-function cardTimeLabel(mid) {
+function lastRowOf(mid) {
   const rows = cardRows(mid)
-  if (!rows.length) return '--'
-  const lastRow = rows.reduce((a, b) => (a.date_minute || '') > (b.date_minute || '') ? a : b)
-  if (!lastRow.date_minute) return '--'
-  const stamp = fmtLocalDateTime(lastRow.date_minute)   // 依本地時區換算，不可用 slice
-  if (overviewMode.value === 'all') return '最近上傳 ' + stamp
-  const n = lastRow._todayCount ?? rows.length
-  return '最後上傳 ' + stamp + ` · ${n} 筆`
+  if (!rows.length) return null
+  return rows.reduce((a, b) => (a.date_minute || '') > (b.date_minute || '') ? a : b)
+}
+function lastStamp(mid) { return lastRowOf(mid)?.date_minute || null }
+// 與日視圖「最後上傳」的新鮮度門檻一致：5 分鐘內有上傳算監測中
+const LIVE_MIN = 5
+function minutesAgo(mid) {
+  const dm = lastStamp(mid)
+  if (!dm) return null
+  return Math.max(0, (now.value - new Date(dm).getTime()) / 60000)
+}
+function cardLive(mid) { const a = minutesAgo(mid); return a !== null && a < LIVE_MIN }
+function agoText(a) {
+  if (a < 1) return '剛剛'
+  if (a < 60) return `${Math.round(a)} 分鐘前`
+  if (a < 60 * 24) return `${Math.floor(a / 60)} 小時前`
+  return `${Math.floor(a / 1440)} 天前`
+}
+function cardTimeLabel(mid) {
+  const row = lastRowOf(mid)
+  if (!row?.date_minute) return '尚無上傳紀錄'
+  const a = minutesAgo(mid)
+  if (overviewMode.value === 'all') return `最近上傳 ${agoText(a)}`
+  const n = row._todayCount ?? cardRows(mid).length
+  return `${a < LIVE_MIN ? '監測中' : '已離線'} · ${agoText(a)} · ${n} 筆`
+}
+function cardTimeFull(mid) {
+  const dm = lastStamp(mid)
+  return dm ? `最後上傳 ${fmtLocalDateTime(dm)}` : ''   // 依本地時區換算，不可用 slice
 }
 
 // ── Navigation ────────────────────────────────────────────
 function goDetail(mid) { router.push('/detail/' + mid) }
+function goStats(mid) {
+  dashStore.currentMemberId = mid
+  router.push({ path: '/stats', query: { member: mid } })
+}
 
 // ── Mode & table ─────────────────────────────────────────
-function setMode(mode) { overviewMode.value = mode }
+function setMode(mode) { overviewMode.value = mode; overviewStore.overviewMode = mode; writeLS('vd_ov_mode', mode) }
 
 // ── Compare mode ──────────────────────────────────────────
 function toggleCompareMode() {
@@ -611,6 +720,44 @@ function stubCompare() {
   alert('多人監測模式尚未實作（TODO）')
 }
 
+/* RPC 回傳的是每位會員「最新一筆」原始列。裝置常會在段落結尾送出各欄位全空的一列，
+   卡片就整排變成「--」（例：DC019 有 257 筆卻全顯示 --）。
+   對這些會員再查一次「最近一筆至少有一項數值」的列，只補空欄位；上傳時間維持最新那筆。
+   資料庫函式本身沒有改動。 */
+const VITAL_KEYS = ['heartbeat', 'temp', 'breath', 'sbp', 'dbp']
+async function fillBlankLatest(table, allGroups, todayGroupsMap, todayStart) {
+  const blank = Object.keys(allGroups).filter(mid => {
+    const r = allGroups[mid]?.[0]
+    return r?.date_minute && ['heartbeat', 'temp', 'breath'].every(k => r[k] === null || r[k] === undefined)
+  })
+  const queue = [...blank]
+  async function worker() {
+    while (queue.length) {
+      const mid = queue.shift()
+      try {
+        const inToday = !!todayGroupsMap[mid]
+        // 只用「最後上傳那一天」的值補，避免拿幾週前的數字配上最新的上傳時間
+        const last = new Date(allGroups[mid][0].date_minute)
+        const dayStart = inToday ? todayStart : `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, '0')}-${String(last.getDate()).padStart(2, '0')}T00:00:00`
+        // 各欄位分開找最近一筆有值的：同一列常常只有部分欄位有值
+        const src = {}
+        await Promise.all(['heartbeat', 'temp', 'breath', 'sbp'].map(async k => {
+          const q = sb.from(table).select(k === 'sbp' ? 'sbp,dbp' : k)
+            .eq('member_id', mid).not(k, 'is', null)
+            .gte('date_minute', dayStart)
+            .order('date_minute', { ascending: false }).limit(1)
+          const { data } = await q
+          if (data?.[0]) Object.assign(src, data[0])
+        }))
+        const fill = row => VITAL_KEYS.forEach(k => { if ((row[k] === null || row[k] === undefined) && src[k] !== undefined) row[k] = src[k] })
+        fill(allGroups[mid][0])
+        if (inToday) fill(todayGroupsMap[mid][0])
+      } catch { /* 補不到就維持 --，不影響其他會員 */ }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, queue.length) }, worker))
+}
+
 // ── Scan & load ───────────────────────────────────────────
 let _scanToken = 0
 async function scanAndLoadCards() {
@@ -636,7 +783,7 @@ async function scanAndLoadCards() {
     allGroups.value = cached.allGroups || {}
     overviewStore.overviewTodayData = cached.todayGroups || {}
     overviewStore.overviewAllData = cached.allGroups || {}
-    state.value = displayMembers.value.length ? 'loaded' : 'empty'
+    state.value = sourceCount.value ? 'loaded' : 'empty'
     scanning.value = false
     scanPct.value = 0
     if (cached.ts) {
@@ -686,6 +833,8 @@ async function scanAndLoadCards() {
         // RPC 回傳的是彙總單列，筆數另外由 today_count 帶，否則卡片會誤標「1 筆」
         if (Number(r.today_count) > 0) newTodayGroups[r.member_id] = [{ ...row, _todayCount: Number(r.today_count) }]
       })
+      await fillBlankLatest(table, newAllGroups, newTodayGroups, start)
+      if (myToken !== _scanToken) return
     } else {
       // Fallback: fetch today's data and latest rows
       const validTokens = orgKnown ? new Set(allIds.map(memberSearchToken)) : null
@@ -747,9 +896,9 @@ async function scanAndLoadCards() {
     }
     skeletonIds.value = []
     scanPct.value = 100
-    scanLabel.value = '載入完成'
-    state.value = displayMembers.value.length ? 'loaded' : 'empty'
-    freshnessText.value = '資料為最新'
+    scanLabel.value = ''
+    state.value = sourceCount.value ? 'loaded' : 'empty'
+    freshnessText.value = `更新於 ${fmtLocalTime(new Date())}`
     setTimeout(() => { if (myToken === _scanToken) { scanning.value = false; scanPct.value = 0 } }, 1200)
   } catch (err) {
     if (myToken !== _scanToken) return
@@ -758,7 +907,7 @@ async function scanAndLoadCards() {
       todayGroups.value = fb.todayGroups || {}
       allGroups.value = fb.allGroups || {}
       memberList.value = fb.memberList || []
-      state.value = displayMembers.value.length ? 'loaded' : 'empty'
+      state.value = sourceCount.value ? 'loaded' : 'empty'
       errorBanner.value = `無法取得最新資料，目前顯示快取資料`
     } else {
       state.value = 'empty'
@@ -772,7 +921,14 @@ async function scanAndLoadCards() {
 }
 
 // ── Lifecycle ─────────────────────────────────────────────
+onUnmounted(() => {
+  clearInterval(nowTimer)
+  document.removeEventListener('click', onDocClick)
+})
 onMounted(() => {
+  nowTimer = setInterval(() => { now.value = Date.now() }, 60 * 1000)
+  document.addEventListener('click', onDocClick)
+  overviewStore.overviewMode = overviewMode.value
   // Only set the table if not yet set; actual scan is handled by the watcher below
   if (!navStore.currentTable) {
     const savedTable = localStorage.getItem('vd_session_table')
@@ -878,6 +1034,78 @@ watch(() => navStore.currentTable, async (newTable, oldTable) => {
 .ov-empty p{font-size:15px;}
 .ov-empty small{font-size:13px;margin-top:6px;display:block;}
 
+/* ── 可讀性：頁首、篩選列放在半透明白底上，不直接壓在背景畫作上 ── */
+.ov-panel{background:rgba(255,255,255,.78);border:1px solid var(--border);border-radius:var(--r-lg);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
+.ov-header.ov-panel{padding:16px 20px;}
+/* 毛玻璃會讓每個面板自成一層；頁首在上、篩選列次之，下拉選單才不會被下方面板蓋住 */
+.ov-header{position:relative;z-index:30;}
+.ov-filter{position:relative;z-index:20;}
+.ov-subtitle{color:var(--text-mid)!important;}
+.ov-freshness{font-size:12px;color:var(--text-dim)!important;margin-top:3px;}
+/* 桌機頂欄已有機構頁籤，這裡只在手機出現 */
+.ov-inst-tabs{display:none!important;}
+
+/* 說明選單 */
+.ov-help{position:relative;}
+.ov-help-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:190px;background:#fff;border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 32px rgba(40,70,55,.14);padding:6px;}
+.ov-help-menu button{display:flex;width:100%;justify-content:space-between;align-items:center;gap:12px;border:0;background:none;font-size:14px;color:var(--text);padding:9px 10px;border-radius:6px;text-align:left;}
+.ov-help-menu button:hover{background:var(--mint-xlight);}
+.ov-help-menu small{font-size:11px;color:var(--text-dim);}
+
+/* 新手導覽 */
+.ov-tour{padding:14px 18px;margin-bottom:16px;}
+.ov-tour-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;font-size:14px;color:var(--text);}
+.ov-tour-close{border:1.5px solid var(--border);background:#fff;border-radius:8px;padding:5px 12px;font-size:13px;font-weight:600;color:var(--mint-dark);}
+.ov-tour-close:hover{border-color:var(--mint);background:var(--mint-xlight);}
+.ov-tour-steps{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
+.ov-tour-steps li{display:flex;gap:10px;font-size:13px;color:var(--text-mid);line-height:1.6;}
+.ov-tour-steps li span{flex-shrink:0;width:22px;height:22px;border-radius:50%;background:var(--mint-dark);color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:1px;}
+.ov-tour-steps b{display:block;color:var(--text);}
+
+/* 搜尋、狀態篩選、排序 */
+.ov-filter{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 14px;margin-bottom:16px;}
+.ov-search{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;background:#fff;border:1.5px solid var(--border);border-radius:9px;color:var(--text-dim);min-width:200px;}
+.ov-search:focus-within{border-color:var(--mint);box-shadow:0 0 0 3px rgba(122,170,150,.18);}
+.ov-search input{border:0;outline:none;font:inherit;font-size:14px;color:var(--text);background:transparent;width:100%;}
+.ov-chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.ov-chip{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;background:#fff;border:1.5px solid var(--border);border-radius:999px;font-size:13px;font-weight:600;color:var(--text-mid);}
+.ov-chip span{font-weight:700;color:var(--text);}
+.ov-chip i{width:8px;height:8px;border-radius:50%;}
+.ov-chip.chip-has i{background:#8eab8c;}
+.ov-chip.chip-empty i{background:#b5bdb9;}
+.ov-chip:hover{border-color:var(--mint);}
+.ov-chip.on{background:var(--mint-dark);border-color:var(--mint-dark);color:#fff;}
+.ov-chip.on span{color:#fff;}
+.ov-sort{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-dim);}
+.ov-sort select{height:34px;padding:0 10px;background:#fff;border:1.5px solid var(--border);border-radius:8px;font-size:13px;color:var(--text);}
+
+/* 骨架卡：不帶編號 */
+.skel-card{display:flex;flex-direction:column;gap:14px;min-height:170px;}
+.skel-line{height:12px;border-radius:6px;background:linear-gradient(90deg,#edf2ef 0%,#f6f9f7 50%,#edf2ef 100%);background-size:200% 100%;animation:skel 1.2s ease-in-out infinite;}
+.skel-line.w40{width:40%;height:16px;}.skel-line.w70{width:70%;}.skel-line.w55{width:55%;}
+@keyframes skel{0%{background-position:100% 0}100%{background-position:-100% 0}}
+
+/* 卡片：去掉都是同一個字母的頭像，狀態改成標籤 */
+.mc-head{justify-content:space-between;}
+.mc-id{font-size:17px!important;color:var(--text);}
+.mc-status-badge{margin-top:0!important;cursor:help;}
+.mc-status-badge.ok{background:#eef4ee;color:#4e7a52;}
+.mc-status-badge.warn{background:#f8f0e1;color:#8a6a2c;}
+.mc-status-badge.err{background:#f6e9e7;color:#8f4c45;}
+.mc-status-badge.empty,.mc-status-badge.none{background:#f0f2f1;color:var(--text-dim);}
+.mc-vital-label{font-size:11px!important;letter-spacing:0!important;}
+.mc-vital-val small{font-size:11px;font-weight:500;color:var(--text-dim);margin-left:3px;}
+.mc-time{display:flex;align-items:center;gap:6px;font-size:12px!important;color:var(--text-mid)!important;}
+.mc-live{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+.mc-live.on{background:#5e9e72;box-shadow:0 0 0 3px rgba(94,158,114,.18);}
+.mc-live.off{background:#b5bdb9;}
+.mc-links{display:flex;gap:4px;}
+.mc-link{border:0;background:none;font-size:12px;font-weight:600;color:var(--text-dim);padding:4px 6px;border-radius:6px;}
+.mc-link:hover{background:var(--mint-xlight);color:var(--mint-dark);}
+.mc-link.strong{color:var(--mint-mid);font-weight:700;}
+.ov-empty-btn{margin-top:14px;border:1.5px solid var(--border);background:#fff;border-radius:9px;padding:8px 14px;font-size:13px;font-weight:600;color:var(--mint-dark);}
+.ov-empty-btn:hover{border-color:var(--mint);background:var(--mint-xlight);}
+
 /* LINE button */
 .btn-line{color:#06C755!important;border-color:rgba(6,199,85,.3)!important;}
 .btn-line:hover{background:rgba(6,199,85,.08)!important;border-color:#06C755!important;}
@@ -912,7 +1140,13 @@ watch(() => navStore.currentTable, async (newTable, oldTable) => {
   .ov-subtitle{font-size:13px;}
   .ov-header{gap:10px;margin-bottom:14px;}
   .ov-header-right{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-  .ov-inst-tabs{grid-column:1 / -1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+  .ov-inst-tabs{display:flex!important;grid-column:1 / -1;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+  .ov-help{grid-column:auto;}
+  .ov-help > .btn-scan{width:100%;}
+  .ov-tour-steps{grid-template-columns:1fr;}
+  .ov-filter{gap:10px;}
+  .ov-search{min-width:0;flex:1 1 100%;}
+  .ov-sort{margin-left:0;}
   .ov-inst-tabs::-webkit-scrollbar{display:none;}
   .ov-inst-tabs .tab{flex:0 0 auto;white-space:nowrap;}
   .ov-view-toggle{grid-column:1 / -1;}

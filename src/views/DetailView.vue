@@ -11,8 +11,11 @@
       <button class="btn-back" @click="router.push('/overview')" aria-label="返回總覽">← 返回總覽</button>
       <div class="det-member-info">
         <div class="det-member-id">{{ memberId }}</div>
-        <div class="det-member-sub">{{ tableLabel }}</div>
+        <div class="det-member-sub">
+          <template v-if="liveInfo"><span class="det-live" :class="liveInfo.live ? 'on' : 'off'"></span>{{ liveInfo.text }} · </template>{{ tableLabel }}
+        </div>
       </div>
+      <MemberSwitcher class="det-switcher" :model-value="memberId" @change="switchMember" />
       <button class="btn-sync-day" :disabled="syncing" @click="syncDayData">
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" :style="syncing ? 'animation:det-spin .7s linear infinite' : ''">
           <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
@@ -63,8 +66,8 @@
 
     <!-- Stats summary -->
     <div class="det-stats-card">
-      <div class="det-stats-head">{{ statsHead }}</div>
-      <div class="det-stats-grid" v-html="statsHtml || '<div class=\'det-stat-box\'><div class=\'det-stat-label\'>載入中</div><div class=\'det-stat-val\' style=\'color:var(--text-light)\'>…</div></div>'"></div>
+      <div class="det-stats-head">{{ statsHead }}<span v-if="statsMeta" class="det-stats-meta">{{ statsMeta }}</span></div>
+      <div class="det-sum" v-html="statsHtml || '<div class=\'det-sum-loading\'>載入中…</div>'"></div>
     </div>
 
     <!-- 4 Action buttons -->
@@ -79,10 +82,10 @@
         <span class="det-action-label">月視圖</span>
         <span class="det-action-sub">查看月份趨勢</span>
       </button>
-      <button class="det-action-btn" @click="router.push('/posture')">
-        <span class="det-action-icon">🧘</span>
-        <span class="det-action-label">動作姿態統計</span>
-        <span class="det-action-sub">查看姿態分析</span>
+      <button class="det-action-btn det-action-new" @click="goStats">
+        <span class="det-action-icon">📊</span>
+        <span class="det-action-label">生理統計分析</span>
+        <span class="det-action-sub">區間占比、24 小時分布、動作姿態</span>
       </button>
       <button class="det-action-btn" @click="exportCSV">
         <span class="det-action-icon">📋</span>
@@ -235,8 +238,9 @@ import { useDashboardStore } from '@/stores/dashboard.js'
 import { useOverviewStore } from '@/stores/overview.js'
 import { sb, TABLE_LABELS } from '@/lib/supabase.js'
 import { trendSVG, initCursorDragNodes, initAvgDragNodes } from '@/utils/chart.js'
-import { avg, stdOf, anomalyLevel, filterWarmupMinutes, aggregateToMinutes } from '@/utils/math.js'
-import { p2, todayStr, monthStr } from '@/utils/format.js'
+import { avg, filterWarmupMinutes, aggregateToMinutes } from '@/utils/math.js'
+import { p2, todayStr, monthStr, fmtLocalTime } from '@/utils/format.js'
+import MemberSwitcher from '@/components/MemberSwitcher.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -365,7 +369,7 @@ async function getDetailMemberRawRows() {
   let all = [], pg = 0, ps = 1000
   while (true) {
     const { data, error } = await sb.from(table)
-      .select('date_minute,heartbeat,temp,breath,sbp,dbp,pulse,step,action,member_id')
+      .select('date_minute,heartbeat,temp,body_temp,spo2,breath,sbp,dbp,pulse,step,action,member_id')
       .gte('date_minute', start).lte('date_minute', end)
       .eq('member_id', mid)
       .order('date_minute', { ascending: true }).range(pg * ps, (pg + 1) * ps - 1)
@@ -387,7 +391,10 @@ async function loadDetailChart() {
   try {
     if (detailRange.value === 'today' || detailRange.value === 'custom') {
       if (!detailRawData.value) {
-        detailRawData.value = await getDetailMemberRawRows()
+        const rows = await getDetailMemberRawRows()
+        // 快速切換會員時，上一位較慢回來的資料不能寫進新會員的畫面
+        if (memberId.value !== mid) return
+        detailRawData.value = rows
       }
       const memberMinutes = filterWarmupMinutes(aggregateToMinutes(detailRawData.value))
       const dayLabel = detailRange.value === 'today' ? '今日' : currentDate.value.slice(5)
@@ -434,31 +441,84 @@ async function loadDetailChart() {
   }
 }
 
+/* 數值摘要分兩組：
+   連續監測（穿戴裝置每分鐘量測）→ 平均＋分布條；
+   單次量測（血壓計、血氧機、額溫槍）→ 最近一次＋量測時間與次數。
+   血壓、血氧一天只量幾次，放在平均值旁邊會被誤讀成全天平均。 */
+const statsMeta = ref('')
+function nums(rows, k) { return rows.map(r => parseFloat(r[k])).filter(v => !isNaN(v)) }
+function quantile(sorted, q) { return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))] }
+function rangeBar(v, lo, hi, color) {
+  const s = [...v].sort((a, b) => a - b)
+  const x = n => (Math.max(0, Math.min(1, (n - lo) / (hi - lo))) * 100).toFixed(1) + '%'
+  const mean = s.reduce((a, b) => a + b, 0) / s.length
+  const fmt = n => Number.isInteger(n) ? n : n.toFixed(1)
+  const p10 = quantile(s, 0.1), p90 = quantile(s, 0.9)
+  return `<div class="ds-range" title="灰線：全日最低到最高；色段：多數時間（10%–90%）；黑線：平均">
+      <div class="ds-track"></div>
+      <div class="ds-span" style="left:${x(s[0])};right:calc(100% - ${x(s[s.length - 1])})"></div>
+      <div class="ds-band" style="left:${x(p10)};right:calc(100% - ${x(p90)});background:${color}"></div>
+      <div class="ds-avg" style="left:${x(mean)}"></div>
+    </div>
+    <div class="ds-range-lab"><span>最低 ${fmt(s[0])}</span><span>多數時間 ${fmt(p10)}–${fmt(p90)}</span><span>最高 ${fmt(s[s.length - 1])}</span></div>`
+}
+// 異常判定尚未訂標準，摘要只呈現數值、不上警示色
+function tile(name, color, val, unit, cap, extra = '') {
+  const none = val === null
+  return `<div class="ds-tile"><div class="ds-name"><i style="background:${color}"></i>${name}</div>
+    <div class="ds-val${none ? ' none' : ''}">${none ? '—' : `${val}<span class="ds-u">${unit}</span>`}</div>
+    ${extra}<div class="ds-cap">${cap}</div></div>`
+}
+function latestOf(rows, k) {
+  for (let i = rows.length - 1; i >= 0; i--) { const v = parseFloat(rows[i][k]); if (!isNaN(v)) return rows[i] }
+  return null
+}
 function renderDetailStats(rows) {
   const dateLabel = (detailRange.value === 'today' || currentDate.value === todayStr()) ? '今日' : currentDate.value.slice(5)
-  if (!rows || !rows.length) { statsHtml.value = `<div class="det-stat-box"><div class="det-stat-label">${dateLabel} 無資料</div></div>`; return }
-  const aHb = avg(rows.map(r => r.heartbeat))
-  const stdHb = stdOf(rows.map(r => r.heartbeat).filter(v => v !== null && v !== undefined))
-  const aTemp = avg(rows.map(r => r.temp))
-  const stdTemp = stdOf(rows.map(r => r.temp).filter(v => v !== null && v !== undefined))
-  const aSbp = avg(rows.map(r => r.sbp))
-  const aDbp = avg(rows.map(r => r.dbp))
-  const aBr = avg(rows.map(r => r.breath))
-  const hbNums = rows.map(r => parseFloat(r.heartbeat)).filter(v => !isNaN(v))
-  const maxHb = hbNums.length ? Math.max(...hbNums) : null
-  const minHb = hbNums.length ? Math.min(...hbNums) : null
-  const lvHb = anomalyLevel('heartbeat', aHb)
-  const lvSbp = anomalyLevel('sbp', aSbp)
-  const lvTemp = anomalyLevel('temp', aTemp)
-  const stat = (label, val, sub, level) =>
-    `<div class="det-stat-box"><div class="det-stat-label">${label}</div><div class="det-stat-val${level === 'red' ? ' is-red' : ''}">${val}</div>${sub ? `<div class="det-stat-sub">${sub}</div>` : ''}</div>`
-  statsHtml.value = [
-    aHb !== null ? stat('❤️ 平均心跳', Math.round(aHb) + ' bpm', stdHb !== null ? ` ±${Math.round(stdHb)} | 最高 ${maxHb} / 最低 ${minHb}` : '', lvHb) : '',
-    aSbp !== null ? stat('🩺 收縮壓', Math.round(aSbp) + ' mmHg', aDbp !== null ? `舒張壓平均 ${Math.round(aDbp)} mmHg` : '', lvSbp) : '',
-    aTemp !== null ? stat('🌡 平均體溫', parseFloat(aTemp).toFixed(1) + '°C', stdTemp !== null ? ` ±${stdTemp}°C` : '', lvTemp) : '',
-    aBr !== null ? stat('🫁 平均呼吸', Math.round(aBr) + ' rpm', '') : '',
-    stat(`📊 ${dateLabel}資料`, rows.length + ' 筆', ''),
-  ].join('')
+  statsMeta.value = ''
+  if (!rows || !rows.length) { statsHtml.value = `<div class="det-sum-loading">${dateLabel} 無資料</div>`; return }
+  const sorted = [...rows].sort((a, b) => String(a.date_minute).localeCompare(String(b.date_minute)))
+  statsMeta.value = `${rows.length} 筆 · ${fmtLocalTime(sorted[0].date_minute)}–${fmtLocalTime(sorted[sorted.length - 1].date_minute)}`
+
+  const hb = nums(rows, 'heartbeat'), br = nums(rows, 'breath'), tp = nums(rows, 'temp')
+  const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
+  const cont = [
+    tile('平均心跳', '#c27f76', hb.length ? Math.round(mean(hb)) : null, 'bpm', hb.length ? '' : `${dateLabel}沒有心跳資料`, hb.length ? rangeBar(hb, 40, 140, '#c27f76') : ''),
+    tile('平均呼吸', '#7f9cb8', br.length ? Math.round(mean(br)) : null, 'rpm', br.length ? '' : `${dateLabel}沒有呼吸資料`, br.length ? rangeBar(br, 0, 40, '#7f9cb8') : ''),
+    tile('膚溫', '#d2ad6e', tp.length ? mean(tp).toFixed(1) : null, '°C', '穿戴裝置量測的皮膚表面溫度，不是核心體溫', tp.length ? rangeBar(tp, 20, 40, '#d2ad6e') : ''),
+  ]
+
+  const t = r => fmtLocalTime(r.date_minute)
+  const bp = latestOf(rows, 'sbp'), bpN = nums(rows, 'sbp').length
+  const o2 = latestOf(rows, 'spo2'), o2v = nums(rows, 'spo2')
+  const bt = latestOf(rows, 'body_temp'), btN = nums(rows, 'body_temp').length
+  const spot = [
+    tile('血壓', '#a294b8', bp ? `${Math.round(bp.sbp)}${bp.dbp != null ? '/' + Math.round(bp.dbp) : ''}` : null, 'mmHg',
+      bp ? `${t(bp)} 量測 · ${dateLabel} ${bpN} 次` : `${dateLabel}尚未量測`),
+    tile('血氧', '#6f9fa8', o2 ? Math.round(o2.spo2) : null, '%',
+      o2 ? `${t(o2)} 量測 · ${dateLabel} ${o2v.length} 次${o2v.length > 1 ? `，最低 ${Math.min(...o2v)}` : ''}` : `${dateLabel}尚未量測`),
+    tile('額溫', '#d2ad6e', bt ? parseFloat(bt.body_temp).toFixed(1) : null, '°C',
+      bt ? `${t(bt)} 量測 · ${dateLabel} ${btN} 次` : `${dateLabel}尚未量測`),
+  ]
+  statsHtml.value = `
+    <div class="ds-group"><div class="ds-label"><b>連續監測</b>穿戴裝置每分鐘量測，顯示平均與分布</div><div class="ds-tiles">${cont.join('')}</div></div>
+    <div class="ds-group"><div class="ds-label"><b>單次量測</b>血壓計、血氧機、額溫槍，顯示最近一次</div><div class="ds-tiles">${spot.join('')}</div></div>`
+}
+
+// 頁首的在線狀態，沿用總覽已載入的資料
+const liveInfo = computed(() => {
+  const row = overviewStore.overviewTodayData?.[memberId.value]?.[0]
+  if (!row?.date_minute) return null
+  const ago = (Date.now() - new Date(row.date_minute).getTime()) / 60000
+  return {
+    live: ago < 5,
+    text: `${ago < 5 ? '監測中' : '已離線'} · 最後上傳 ${fmtLocalTime(row.date_minute)} · 今日 ${row._todayCount ?? 0} 筆`,
+  }
+})
+function switchMember(id) { router.replace('/detail/' + id) }
+function goStats() {
+  dashStore.currentMemberId = memberId.value
+  router.push({ path: '/stats', query: { member: memberId.value, date: currentDate.value } })
 }
 
 function updateStatsHead() {
@@ -758,16 +818,18 @@ function annotWriteError(err) {
 }
 
 async function loadAnnotations() {
-  if (!navStore.currentTable || !memberId.value) return
+  const mid = memberId.value
+  if (!navStore.currentTable || !mid) return
   annotLoading.value = true
   annotError.value = ''
   try {
     const { data, error } = await sb.from('nurse_reports')
       .select('id,created_at,updated_at,member_id,content,category,reporter,severity,table_name')
       .eq('table_name', navStore.currentTable)
-      .eq('member_id', memberId.value)
+      .eq('member_id', mid)
       .order('created_at', { ascending: false })
       .limit(50)
+    if (memberId.value !== mid) return   // 已切換到別的會員
     if (error) throw error
     annotations.value = (data || []).map(row => {
       const raw = String(row.content || '').trim()
@@ -835,6 +897,7 @@ watch(() => route.params.id, async (newId) => {
     || []
   if (initRows.length) renderDetailStats(initRows)
   await loadDetailChart()
+  if (route.params.id !== newId) return   // 等待期間又切換了會員，交給下一輪處理
   if (detailRange.value === 'today') {
     renderDetailStats(detailRawData.value || [])
     if (!detailRawData.value?.length) await goToLatestDate()
@@ -973,6 +1036,38 @@ watch(() => route.params.id, async (newId) => {
 .trend-empty{text-align:center;padding:32px;color:var(--text-dim);font-size:13px;}
 
 /* v-html inner stats */
+/* 頁首：在線狀態、切換會員 */
+.det-live{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px;}
+.det-live.on{background:#5e9e72;box-shadow:0 0 0 3px rgba(94,158,114,.18);}
+.det-live.off{background:#b5bdb9;}
+.det-member-sub{color:var(--text-mid)!important;}
+.det-switcher{flex:0 0 auto;}
+@media(max-width:760px){.det-switcher{order:5;flex:1 1 100%;}}
+.det-stats-meta{float:right;font-weight:500;text-transform:none;letter-spacing:0;color:var(--text-dim);}
+.det-action-new{border-color:rgba(122,170,150,.55)!important;}
+
+/* 數值摘要：連續監測／單次量測 */
+:deep(.det-sum-loading){font-size:13px;color:var(--text-dim);padding:8px 0;}
+:deep(.ds-group){padding:4px 0 18px;}
+:deep(.ds-group + .ds-group){border-top:1px solid var(--border-light);padding-top:16px;padding-bottom:4px;}
+:deep(.ds-label){font-size:12px;color:var(--text-dim);margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+:deep(.ds-label b){color:var(--text-mid);font-weight:700;}
+:deep(.ds-tiles){display:grid;grid-template-columns:repeat(3,1fr);gap:28px;}
+:deep(.ds-name){font-size:13px;color:var(--text-mid);display:flex;align-items:center;gap:7px;}
+:deep(.ds-name i){width:8px;height:8px;border-radius:2px;display:inline-block;}
+:deep(.ds-val){font-size:30px;font-weight:800;color:var(--text);line-height:1.15;margin-top:6px;font-variant-numeric:tabular-nums;}
+:deep(.ds-val.none){color:var(--text-light);}
+:deep(.ds-val.is-red){color:#a5524b;}
+:deep(.ds-val.is-orange){color:#a7742f;}
+:deep(.ds-u){font-size:13px;font-weight:500;color:var(--text-dim);margin-left:4px;}
+:deep(.ds-cap){font-size:12px;color:var(--text-dim);margin-top:4px;line-height:1.6;}
+:deep(.ds-range){position:relative;height:18px;margin-top:10px;}
+:deep(.ds-track){position:absolute;left:0;right:0;top:8px;height:2px;background:#e6ebe8;border-radius:2px;}
+:deep(.ds-span){position:absolute;top:8px;height:2px;background:#cfd8d3;}
+:deep(.ds-band){position:absolute;top:5px;height:8px;border-radius:4px;opacity:.55;}
+:deep(.ds-avg){position:absolute;top:1px;width:2px;height:16px;margin-left:-1px;background:var(--text);border-radius:1px;}
+:deep(.ds-range-lab){display:flex;justify-content:space-between;gap:6px;font-size:11px;color:var(--text-dim);margin-top:2px;font-variant-numeric:tabular-nums;}
+@media(max-width:760px){:deep(.ds-tiles){grid-template-columns:1fr;gap:20px;}}
 :deep(.det-stats-grid){display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px;}
 :deep(.det-stat-box){display:flex;flex-direction:column;gap:4px;}
 :deep(.det-stat-label){font-size:10px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.5px;}
