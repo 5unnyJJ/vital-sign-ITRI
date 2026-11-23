@@ -473,7 +473,8 @@ function latestOf(rows, k) {
   for (let i = rows.length - 1; i >= 0; i--) { const v = parseFloat(rows[i][k]); if (!isNaN(v)) return rows[i] }
   return null
 }
-function renderDetailStats(rows) {
+/* preview：總覽帶過來的單列（等原始資料回來前先顯示）。只有一列無法做整分合併與暖機判斷，直接用 */
+function renderDetailStats(rows, { preview = false } = {}) {
   const dateLabel = (detailRange.value === 'today' || currentDate.value === todayStr()) ? '今日' : currentDate.value.slice(5)
   statsMeta.value = ''
   if (!rows || !rows.length) { statsHtml.value = `<div class="det-sum-loading">${dateLabel} 無資料</div>`; return }
@@ -481,7 +482,7 @@ function renderDetailStats(rows) {
   statsMeta.value = `${rows.length} 筆 · ${fmtLocalTime(sorted[0].date_minute)}–${fmtLocalTime(sorted[sorted.length - 1].date_minute)}`
 
   // 連續監測和日視圖用同一套規則（整分合併、暖機過濾、去掉無效列）；單次量測讀原始列
-  const cm = dropInvalid(filterWarmupMinutes(aggregateToMinutes(sorted.filter(r => r.date_minute))))
+  const cm = preview ? dropInvalid(sorted) : dropInvalid(filterWarmupMinutes(aggregateToMinutes(sorted.filter(r => r.date_minute))))
   const hb = nums(cm, 'heartbeat'), br = nums(cm, 'breath'), tp = nums(cm, 'temp')
   const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
   const cont = [
@@ -875,7 +876,7 @@ onMounted(async () => {
   const initRows = overviewStore.overviewTodayData[memberId.value]
     || overviewStore.overviewAllData[memberId.value]
     || []
-  if (initRows.length) renderDetailStats(initRows)
+  if (initRows.length) renderDetailStats(initRows, { preview: true })
   await loadDetailChart()
   if (detailRange.value === 'today') {
     renderDetailStats(detailRawData.value || [])
@@ -899,7 +900,7 @@ watch(() => route.params.id, async (newId) => {
   const initRows = overviewStore.overviewTodayData[newId]
     || overviewStore.overviewAllData[newId]
     || []
-  if (initRows.length) renderDetailStats(initRows)
+  if (initRows.length) renderDetailStats(initRows, { preview: true })
   await loadDetailChart()
   if (route.params.id !== newId) return   // 等待期間又切換了會員，交給下一輪處理
   if (detailRange.value === 'today') {

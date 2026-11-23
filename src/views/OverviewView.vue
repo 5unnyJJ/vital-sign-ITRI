@@ -560,7 +560,7 @@ function cardVal(mid, field) {
   const rows = cardRows(mid)
   if (!rows.length) return null
   if (overviewMode.value === 'all') return rows[0]?.[field] ?? null
-  return avg(rows.map(r => r[field]))
+  return avg(dropInvalid(rows).map(r => r[field]))
 }
 function fmtVal(v) { return v !== null && v !== undefined ? Math.round(v) : '--' }
 function fmtTemp(v) { return v !== null && v !== undefined ? parseFloat(v).toFixed(1) + '°C' : '--' }
@@ -725,10 +725,11 @@ function stubCompare() {
    對這些會員再查一次「最近一筆至少有一項數值」的列，只補空欄位；上傳時間維持最新那筆。
    資料庫函式本身沒有改動。 */
 const VITAL_KEYS = ['heartbeat', 'temp', 'breath', 'sbp', 'dbp']
+// 最新一列若沒心跳也沒單次量測（接觸不良、殘留綁定重連），它的膚溫／呼吸不當正式數值。
+// 只清數值、保留這一列，卡片上的最後上傳時間才不會跟著消失
+function clearInvalid(r) { if (r && isInvalidRow(r)) { r.temp = null; r.breath = null } }
 async function fillBlankLatest(table, allGroups, todayGroupsMap, todayStart) {
-  // 最新一列若沒心跳也沒單次量測（接觸不良、殘留綁定重連），它的膚溫／呼吸不當正式數值，
-  // 清掉後跟全空列一樣，改用有心跳的列來補
-  const clearInvalid = r => { if (r && isInvalidRow(r)) { r.temp = null; r.breath = null } }
+  // 清掉後跟全空列一樣，下面改用有心跳的列來補
   Object.keys(allGroups).forEach(mid => { clearInvalid(allGroups[mid]?.[0]); clearInvalid(todayGroupsMap[mid]?.[0]) })
   const blank = Object.keys(allGroups).filter(mid => {
     const r = allGroups[mid]?.[0]
@@ -876,6 +877,7 @@ async function scanAndLoadCards() {
         if (validTokens && !validTokens.has(memberSearchToken(r.member_id))) return
         if (!isMemberIdValidForOrg(r.member_id, table)) return
         seenLatest.add(r.member_id)
+        clearInvalid(r)
         newAllGroups[r.member_id] = [r]
       })
     }
