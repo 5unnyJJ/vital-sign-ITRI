@@ -88,7 +88,7 @@ async function fetchDayRows(table, memberId, ds) {
   const size = 1000
   while (true) {
     const { data, error } = await sb.from(table)
-      .select('date_minute,heartbeat,breath,action')
+      .select('date_minute,heartbeat,heartbeat_samples,breath,action')
       .eq('member_id', memberId)
       .gte('date_minute', ds + 'T00:00:00')
       .lte('date_minute', ds + 'T23:59:59.999')

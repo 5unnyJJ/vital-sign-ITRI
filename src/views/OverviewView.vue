@@ -281,7 +281,7 @@ import { useOverviewStore } from '@/stores/overview.js'
 import { useDashboardStore } from '@/stores/dashboard.js'
 import { sb, TABLE_LABELS, RPC_TABLE_MAP } from '@/lib/supabase.js'
 import { todayStr, fmtLocalDateTime, fmtLocalTime } from '@/utils/format.js'
-import { avg, anomalyLevel, isInvalidRow, dropInvalid } from '@/utils/math.js'
+import { avg, anomalyLevel, isInvalidRow, dropInvalid, MIN_HB_SAMPLES } from '@/utils/math.js'
 import { loadScanCache, saveScanCache } from '@/utils/cache.js'
 import { trendSVG } from '@/utils/chart.js'
 
@@ -665,7 +665,7 @@ async function openCompareModal() {
   try {
     const results = await Promise.all(ids.map(async mid => {
       const { data } = await sb.from(table)
-        .select('member_id,heartbeat,temp,sbp,dbp,breath,date_minute')
+        .select('member_id,heartbeat,heartbeat_samples,temp,sbp,dbp,breath,date_minute')
         .eq('member_id', mid)
         .gte('date_minute', today + 'T00:00:00')
         .lte('date_minute', today + 'T23:59:59.999')
@@ -723,19 +723,21 @@ function stubCompare() {
 /* RPC 回傳的是每位會員「最新一筆」原始列。裝置常會在段落結尾送出各欄位全空的一列，
    卡片就整排變成「--」（例：DC019 有 257 筆卻全顯示 --）。
    對這些會員再查一次「最近一筆至少有一項數值」的列，只補空欄位；上傳時間維持最新那筆。
-   資料庫函式本身沒有改動。 */
+   資料庫函式本身沒有改動。
+   另外 RPC 列沒有 heartbeat_samples，看不出胸帶有沒有戴好（沒戴好時心跳固定回報 70）；
+   今日會員一律改用「最近一筆可信」的心跳、膚溫、呼吸。 */
 const VITAL_KEYS = ['heartbeat', 'temp', 'breath', 'sbp', 'dbp']
-// 最新一列若沒心跳也沒單次量測（接觸不良、殘留綁定重連），它的膚溫／呼吸不當正式數值。
-// 只清數值、保留這一列，卡片上的最後上傳時間才不會跟著消失
-function clearInvalid(r) { if (r && isInvalidRow(r)) { r.temp = null; r.breath = null } }
+const CONT_VITALS = ['heartbeat', 'temp', 'breath']
+// 無效列只清數值、保留這一列，卡片上的最後上傳時間才不會跟著消失
+function clearInvalid(r) { if (r && isInvalidRow(r)) CONT_VITALS.forEach(k => { r[k] = null }) }
 async function fillBlankLatest(table, allGroups, todayGroupsMap, todayStart) {
-  // 清掉後跟全空列一樣，下面改用有心跳的列來補
+  // 清掉後跟全空列一樣，下面改用可信的列來補
   Object.keys(allGroups).forEach(mid => { clearInvalid(allGroups[mid]?.[0]); clearInvalid(todayGroupsMap[mid]?.[0]) })
   const blank = Object.keys(allGroups).filter(mid => {
     const r = allGroups[mid]?.[0]
-    return r?.date_minute && ['heartbeat', 'temp', 'breath'].every(k => r[k] === null || r[k] === undefined)
+    return r?.date_minute && CONT_VITALS.every(k => r[k] === null || r[k] === undefined)
   })
-  const queue = [...blank]
+  const queue = [...new Set([...Object.keys(todayGroupsMap), ...blank])].filter(mid => allGroups[mid]?.[0]?.date_minute)
   async function worker() {
     while (queue.length) {
       const mid = queue.shift()
@@ -750,11 +752,14 @@ async function fillBlankLatest(table, allGroups, todayGroupsMap, todayStart) {
           let q = sb.from(table).select(k === 'sbp' ? 'sbp,dbp' : k)
             .eq('member_id', mid).not(k, 'is', null)
             .gte('date_minute', dayStart)
-          // 膚溫、呼吸只取同一列有心跳的值
-          if (k === 'temp' || k === 'breath') q = q.not('heartbeat', 'is', null)
-          const { data } = await q.order('date_minute', { ascending: false }).limit(1)
+          // 胸帶數值只取同一列有心跳、且樣本數足夠（或舊資料沒有樣本數）的值
+          if (k !== 'sbp') q = q.not('heartbeat', 'is', null).or(`heartbeat_samples.is.null,heartbeat_samples.gte.${MIN_HB_SAMPLES}`)
+          const { data, error } = await q.order('date_minute', { ascending: false }).limit(1)
+          if (error) throw error
           if (data?.[0]) Object.assign(src, data[0])
         }))
+        // 今日會員的胸帶數值整組換成查到的可信值（查不到就是 --）
+        if (inToday) [allGroups[mid][0], todayGroupsMap[mid][0]].forEach(row => CONT_VITALS.forEach(k => { row[k] = null }))
         const fill = row => VITAL_KEYS.forEach(k => { if ((row[k] === null || row[k] === undefined) && src[k] !== undefined) row[k] = src[k] })
         fill(allGroups[mid][0])
         if (inToday) fill(todayGroupsMap[mid][0])
@@ -851,13 +856,13 @@ async function scanAndLoadCards() {
       const [todayBatches, latestResult] = await Promise.all([
         allIds.length
           ? Promise.all(chunks.map(ids =>
-              sb.from(table).select('member_id,heartbeat,temp,sbp,dbp,breath,date_minute')
+              sb.from(table).select('member_id,heartbeat,heartbeat_samples,temp,sbp,dbp,breath,date_minute')
                 .in('member_id', ids).gte('date_minute', start).lte('date_minute', end).order('date_minute', { ascending: true }).limit(1000)
                 .then(r => r.data || [])
             )).then(batches => batches.flat())
           : [],
         allIds.length
-          ? sb.from(table).select('member_id,heartbeat,temp,sbp,dbp,breath,date_minute')
+          ? sb.from(table).select('member_id,heartbeat,heartbeat_samples,temp,sbp,dbp,breath,date_minute')
               .in('member_id', allIds).order('date_minute', { ascending: false }).limit(allIds.length * 3)
               .then(r => r.data || [])
           : [],

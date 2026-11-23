@@ -33,9 +33,13 @@ export const SPOT_KEYS=['sbp','dbp','pulse','spo2','body_temp'];
 const CONT_KEYS=['heartbeat','temp','breath','step','calorie','action'];
 const has=v=>v!==null&&v!==undefined&&v!==''&&!isNaN(parseFloat(v));
 export function hasSpot(r){return SPOT_KEYS.some(k=>has(r[k]));}
-/* 無效量測：沒有心跳、也沒有任何單次量測。
-   多半是胸帶接觸不良或殘留綁定自動重連，只帶一個偏低的膚溫，不當正式數值。 */
-export function isInvalidRow(r){return !has(r.heartbeat)&&!hasSpot(r);}
+/* 胸帶（corpox_multi）每分鐘摘要帶 heartbeat_samples。樣本太少時裝置回報的是預設值
+   （實測心跳固定 70、膚溫約 24℃，多半是沒戴好或殘留綁定自動重連），整分鐘的連續量測都不採用。
+   沒有這個欄位的舊資料不受影響。 */
+export const MIN_HB_SAMPLES=20;
+export function lowSamples(r){return has(r.heartbeat_samples)&&Number(r.heartbeat_samples)<MIN_HB_SAMPLES;}
+/* 無效量測：沒有可信的心跳、也沒有任何單次量測，不當正式數值。 */
+export function isInvalidRow(r){return (!has(r.heartbeat)||lowSamples(r))&&!hasSpot(r);}
 export function dropInvalid(rows){return (rows||[]).filter(r=>!isInvalidRow(r));}
 /* 暖機過濾：每個連續量測段落前 2 分鐘，若該分鐘有心跳的原始筆數 < 55 則視為不穩定。
    只看胸帶資料：單筆 FORA 量測不會開新段落；暖機分鐘只清掉連續量測欄位，
@@ -61,7 +65,9 @@ export function filterWarmupMinutes(minuteRows,warmupMin=2,stableCount=55){
 export function aggregateToMinutes(rows){
   const buckets={};
   // 直接字串切片取 HH:MM，避免每行建立 Date 物件（快 40-60%）
-  rows.forEach(r=>{const key=r.date_minute.slice(0,16);if(!buckets[key])buckets[key]={time:key+':00',rows:[]};buckets[key].rows.push(r);});
+  rows.forEach(r=>{
+    if(lowSamples(r)){r={...r};CONT_KEYS.forEach(k=>{r[k]=null;});}
+    const key=r.date_minute.slice(0,16);if(!buckets[key])buckets[key]={time:key+':00',rows:[]};buckets[key].rows.push(r);});
   const af=(arr,f)=>{const n=arr.map(r=>parseFloat(r[f])).filter(v=>!isNaN(v));if(!n.length)return null;return Math.round(n.reduce((a,b)=>a+b,0)/n.length*10)/10;};
   return Object.values(buckets).map(b=>({time:b.time,count:b.rows.length,hbCount:b.rows.filter(r=>has(r.heartbeat)).length,heartbeat:af(b.rows,'heartbeat'),temp:af(b.rows,'temp'),body_temp:af(b.rows,'body_temp'),spo2:af(b.rows,'spo2'),breath:af(b.rows,'breath'),sbp:af(b.rows,'sbp'),dbp:af(b.rows,'dbp'),pulse:af(b.rows,'pulse'),step:af(b.rows,'step'),calorie:af(b.rows,'calorie'),action:modeOf(b.rows.map(r=>r.action))}));
 }

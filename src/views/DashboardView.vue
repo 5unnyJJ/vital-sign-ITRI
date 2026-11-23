@@ -338,7 +338,7 @@ async function fetchDay(table, date, silent = false) {
   const start = date + 'T00:00:00', end = date + 'T23:59:59.999'
   let all = [], page = 0; const ps = 1000
   while (true) {
-    let q = sb.from(table).select('date_minute,heartbeat,temp,body_temp,spo2,breath,sbp,dbp,pulse,step,calorie,action,member_id')
+    let q = sb.from(table).select('date_minute,heartbeat,heartbeat_samples,temp,body_temp,spo2,breath,sbp,dbp,pulse,step,calorie,action,member_id')
       .gte('date_minute', start).lte('date_minute', end)
       .order('date_minute', { ascending: true }).range(page * ps, (page + 1) * ps - 1)
     if (currentMemberId.value !== 'ALL') q = q.eq('member_id', currentMemberId.value)
@@ -415,7 +415,7 @@ async function loadMonthView(tok) {
   const dayChecks = Array.from({ length: daysInMonth }, (_, i) => {
     const d = i + 1; const ds = `${yr}-${p2(mo)}-${p2(d)}`
     const start = ds + 'T00:00:00', end = ds + 'T23:59:59.999'
-    let q = sb.from(table).select('heartbeat,temp,sbp,dbp,breath', { count: 'exact' })
+    let q = sb.from(table).select('heartbeat,heartbeat_samples,temp,sbp,dbp,breath', { count: 'exact' })
       .gte('date_minute', start).lte('date_minute', end).limit(300)
     if (currentMemberId.value !== 'ALL') q = q.eq('member_id', currentMemberId.value)
     return q.then(({ data, count, error }) => ({ ds, count: error ? 0 : (count || 0), rows: data || [] }))
@@ -437,7 +437,8 @@ async function loadMonthView(tok) {
         card.innerHTML = `<div class="day-card-date">📅 ${ds}</div><div class="day-card-stats"><div class="day-stat"><div class="day-stat-label">無資料</div></div></div>`
         return
       }
-      const avgF = (f) => { const v = rows.map(r => parseFloat(r[f])).filter(n => !isNaN(n)); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null }
+      const valid = dropInvalid(rows)
+      const avgF = (f) => { const v = valid.map(r => parseFloat(r[f])).filter(n => !isNaN(n)); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null }
       const aHb = avgF('heartbeat'), aTemp = avgF('temp'), aSbp = avgF('sbp')
       const hbLvl = anomalyLevel('heartbeat', aHb); const sbpLvl = anomalyLevel('sbp', aSbp)
       const hbBadge = aHb !== null ? `<span style="background:${hbLvl === 'red' ? 'var(--red-light)' : 'var(--mint-xlight)'};color:${hbLvl === 'red' ? 'var(--red)' : 'var(--mint-dark)'};border-radius:6px;padding:1px 6px;font-size:11px">❤️ ${aHb}</span>` : ''

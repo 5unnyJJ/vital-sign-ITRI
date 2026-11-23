@@ -369,7 +369,7 @@ async function getDetailMemberRawRows() {
   let all = [], pg = 0, ps = 1000
   while (true) {
     const { data, error } = await sb.from(table)
-      .select('date_minute,heartbeat,temp,body_temp,spo2,breath,sbp,dbp,pulse,step,action,member_id')
+      .select('date_minute,heartbeat,heartbeat_samples,temp,body_temp,spo2,breath,sbp,dbp,pulse,step,action,member_id')
       .gte('date_minute', start).lte('date_minute', end)
       .eq('member_id', mid)
       .order('date_minute', { ascending: true }).range(pg * ps, (pg + 1) * ps - 1)
@@ -417,7 +417,7 @@ async function loadDetailChart() {
       const batchStart = missingDays[0] + 'T00:00:00'
       const batchEnd = missingDays[missingDays.length - 1] + 'T23:59:59.999'
       const { data: batchData } = await sb.from(table)
-        .select('date_minute,heartbeat,temp,sbp,dbp,breath')
+        .select('date_minute,heartbeat,heartbeat_samples,temp,sbp,dbp,breath')
         .gte('date_minute', batchStart).lte('date_minute', batchEnd)
         .eq('member_id', mid)
         .order('date_minute', { ascending: true })
