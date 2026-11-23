@@ -1,6 +1,6 @@
 import { sb } from '@/lib/supabase.js'
 import { p2 } from './format.js'
-import { aggregateToMinutes, filterWarmupMinutes } from './math.js'
+import { aggregateToMinutes, filterWarmupMinutes, dropInvalid } from './math.js'
 
 /* 生理統計分析頁的資料處理。
    一律從逐分鐘資料（已過濾暖機）統計，不從平均值反推比例；
@@ -108,7 +108,9 @@ export async function loadDaySummary(table, memberId, ds, todayDs) {
   const hit = dayCache.get(key)
   if (hit && (ds !== todayDs || Date.now() - hit.ts < TODAY_TTL)) return hit.summary
   const rows = await fetchDayRows(table, memberId, ds)
-  const summary = rows.length ? summarizeDay(filterWarmupMinutes(aggregateToMinutes(rows))) : EMPTY_DAY
+  // 統計的是胸帶監測時間。這裡沒有撈單次量測欄位，dropInvalid 等於只留有心跳的分鐘
+  const minutes = dropInvalid(filterWarmupMinutes(aggregateToMinutes(rows)))
+  const summary = minutes.length ? summarizeDay(minutes) : EMPTY_DAY
   dayCache.set(key, { ts: Date.now(), summary })
   return summary
 }

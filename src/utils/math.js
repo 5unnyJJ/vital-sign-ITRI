@@ -28,17 +28,33 @@ export function anomalyLevel(key,v){
     default:return'neutral';
   }
 }
-/* 暖機過濾：每個連續量測段落前 2 分鐘，若聚合筆數 < 55 則視為不穩定丟棄 */
+/* 單次量測（FORA 血壓計、血氧機、額溫槍）的欄位；連續量測是胸帶每分鐘的欄位 */
+export const SPOT_KEYS=['sbp','dbp','pulse','spo2','body_temp'];
+const CONT_KEYS=['heartbeat','temp','breath','step','calorie','action'];
+const has=v=>v!==null&&v!==undefined&&v!==''&&!isNaN(parseFloat(v));
+export function hasSpot(r){return SPOT_KEYS.some(k=>has(r[k]));}
+/* 無效量測：沒有心跳、也沒有任何單次量測。
+   多半是胸帶接觸不良或殘留綁定自動重連，只帶一個偏低的膚溫，不當正式數值。 */
+export function isInvalidRow(r){return !has(r.heartbeat)&&!hasSpot(r);}
+export function dropInvalid(rows){return (rows||[]).filter(r=>!isInvalidRow(r));}
+/* 暖機過濾：每個連續量測段落前 2 分鐘，若該分鐘有心跳的原始筆數 < 55 則視為不穩定。
+   只看胸帶資料：單筆 FORA 量測不會開新段落；暖機分鐘只清掉連續量測欄位，
+   同一分鐘的血壓、血氧、額溫照常保留。 */
 export function filterWarmupMinutes(minuteRows,warmupMin=2,stableCount=55){
-  if(!minuteRows||minuteRows.length<2)return minuteRows||[];
+  if(!minuteRows||!minuteRows.length)return [];
   const gapMs=5*60*1000;const warmMs=warmupMin*60*1000;
   const result=[];let sessionT=null,lastT=null;
   minuteRows.forEach(row=>{
+    const hbN=row.hbCount??(has(row.heartbeat)?row.count:0);
+    // 沒有心跳的分鐘不影響段落判斷，原樣交給呼叫端（無效列由 dropInvalid 決定去留）
+    if(!hbN){result.push(row);return;}
     const t=new Date(row.time).getTime();
     if(sessionT===null||(t-lastT)>gapMs)sessionT=t;
     lastT=t;
-    if((t-sessionT)<warmMs&&(row.count||0)<stableCount)return;
-    result.push(row);
+    if((t-sessionT)>=warmMs||hbN>=stableCount){result.push(row);return;}
+    if(!hasSpot(row))return;
+    const kept={...row};CONT_KEYS.forEach(k=>{kept[k]=null;});
+    result.push(kept);
   });
   return result;
 }
@@ -47,5 +63,5 @@ export function aggregateToMinutes(rows){
   // 直接字串切片取 HH:MM，避免每行建立 Date 物件（快 40-60%）
   rows.forEach(r=>{const key=r.date_minute.slice(0,16);if(!buckets[key])buckets[key]={time:key+':00',rows:[]};buckets[key].rows.push(r);});
   const af=(arr,f)=>{const n=arr.map(r=>parseFloat(r[f])).filter(v=>!isNaN(v));if(!n.length)return null;return Math.round(n.reduce((a,b)=>a+b,0)/n.length*10)/10;};
-  return Object.values(buckets).map(b=>({time:b.time,count:b.rows.length,heartbeat:af(b.rows,'heartbeat'),temp:af(b.rows,'temp'),body_temp:af(b.rows,'body_temp'),spo2:af(b.rows,'spo2'),breath:af(b.rows,'breath'),sbp:af(b.rows,'sbp'),dbp:af(b.rows,'dbp'),pulse:af(b.rows,'pulse'),step:af(b.rows,'step'),calorie:af(b.rows,'calorie'),action:modeOf(b.rows.map(r=>r.action))}));
+  return Object.values(buckets).map(b=>({time:b.time,count:b.rows.length,hbCount:b.rows.filter(r=>has(r.heartbeat)).length,heartbeat:af(b.rows,'heartbeat'),temp:af(b.rows,'temp'),body_temp:af(b.rows,'body_temp'),spo2:af(b.rows,'spo2'),breath:af(b.rows,'breath'),sbp:af(b.rows,'sbp'),dbp:af(b.rows,'dbp'),pulse:af(b.rows,'pulse'),step:af(b.rows,'step'),calorie:af(b.rows,'calorie'),action:modeOf(b.rows.map(r=>r.action))}));
 }

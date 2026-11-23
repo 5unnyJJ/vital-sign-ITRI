@@ -129,7 +129,7 @@ import { useAuthStore } from '@/stores/auth.js'
 import { useDashboardStore } from '@/stores/dashboard.js'
 import { sb, TABLE_LABELS } from '@/lib/supabase.js'
 import { trendSVG, initCursorDragNodes, sparklineSVG } from '@/utils/chart.js'
-import { avg, stdOf, anomalyLevel, filterWarmupMinutes, aggregateToMinutes, modeOf } from '@/utils/math.js'
+import { avg, stdOf, anomalyLevel, filterWarmupMinutes, aggregateToMinutes, modeOf, isInvalidRow, dropInvalid } from '@/utils/math.js'
 import { p2, todayStr, monthStr, escHtml, fmtLocalDateTime } from '@/utils/format.js'
 import { loadDayCache, saveDayCache } from '@/utils/cache.js'
 
@@ -260,8 +260,10 @@ function renderPage() {
   let hourCardsHtml = ''
   pageHours.forEach((hk, hi) => {
     const rows = groupedCache[hk]; const nextH = p2(parseInt(hk) + 1)
-    const aHb = avg(rows.map(r => r.heartbeat)); const aSbp = avg(rows.map(r => r.sbp)); const aDbp = avg(rows.map(r => r.dbp))
-    const aTemp = avg(rows.map(r => r.temp)); const aBr = avg(rows.map(r => r.breath))
+    // 無效列（沒心跳也沒單次量測）照常列在表格裡，但不算進時段平均
+    const valid = dropInvalid(rows)
+    const aHb = avg(valid.map(r => r.heartbeat)); const aSbp = avg(valid.map(r => r.sbp)); const aDbp = avg(valid.map(r => r.dbp))
+    const aTemp = avg(valid.map(r => r.temp)); const aBr = avg(valid.map(r => r.breath))
     const hbLvl = anomalyLevel('heartbeat', aHb); const sbpLvl = anomalyLevel('sbp', aSbp)
     const statsHtml = [
       aHb !== null ? `<div class="stat-chip"><span>❤️</span><span class="stat-val${hbLvl === 'red' ? ' is-red' : ''}">${Math.round(aHb)}</span></div>` : '',
@@ -272,9 +274,13 @@ function renderPage() {
     ].join('')
     let tbodyHtml = ''
     rows.forEach(r => {
-      tbodyHtml += '<tr>'; AGG_COLS.forEach(c => {
+      const invalid = isInvalidRow(r)
+      tbodyHtml += invalid ? '<tr class="row-invalid" title="這一分鐘沒有心跳，膚溫等數值不計入統計（可能是接觸不良）">' : '<tr>'
+      AGG_COLS.forEach(c => {
         let val = r[c.key], cell
         if (c.key === 'time') cell = `<span class="val-neutral">${formatMinute(val)}</span>`
+        else if (invalid && c.key === 'heartbeat') cell = '<span class="val-dim">無心跳</span>'
+        else if (invalid && val !== null && val !== undefined && c.key !== 'action') cell = `<span class="val-dim">${c.digits !== undefined ? parseFloat(val).toFixed(c.digits) : Math.round(val)}${c.unit || ''}</span>`
         else if (c.key === 'action') { const lbl = actionLabel(val); cell = val === null || val === undefined ? '<span class="val-dim">—</span>' : `<span class="val-neutral">${escHtml(String(lbl ?? val ?? ''))}</span>` }
         else if (val === null || val === undefined) cell = '<span class="val-dim">—</span>'
         else {
@@ -295,7 +301,7 @@ function renderPage() {
 
 async function renderTrendPanel() {
   if (currentView.value !== 'day' || !groupedCache) { trendHtml.value = ''; return }
-  const minuteRows = Object.values(groupedCache).flat().sort((a, b) => a.time.localeCompare(b.time))
+  const minuteRows = dropInvalid(Object.values(groupedCache).flat()).sort((a, b) => a.time.localeCompare(b.time))
   if (!minuteRows.length) { trendHtml.value = '<div class="trend-empty">無資料</div>'; return }
   const mkBtn = (r, l) => `<button class="trend-range-btn${hbBreathRange === r ? ' active' : ''}" data-range="${r}">${l}</button>`
   const baseBtns = mkBtn('day', '一天') + mkBtn('week', '一週') + mkBtn('month', '一個月')
@@ -361,7 +367,7 @@ function applyDayViewRows(rawRows, tok) {
   setLastUpload(maxDm)
   const minuteRows = filterWarmupMinutes(aggregateToMinutes(rawRows))
   groupedCache = groupByHour(minuteRows)
-  dayStats = computeDayStats(minuteRows)
+  dayStats = computeDayStats(dropInvalid(minuteRows))
   const hourKeys = Object.keys(groupedCache).sort()
   totalPages.value = Math.ceil(hourKeys.length / HOURS_PER_PAGE)
   if (currentPage.value > totalPages.value) currentPage.value = totalPages.value || 1
@@ -696,6 +702,7 @@ watch(() => navStore.currentTable, (newTable) => {
 :deep(.data-table tbody td){padding:13px 16px;border-bottom:1px solid var(--border-light);white-space:nowrap;vertical-align:middle;}
 :deep(.data-table tbody tr:hover td){background:var(--mint-xlight);}
 :deep(.data-table tbody tr:last-child td){border-bottom:none;}
+:deep(.data-table tbody tr.row-invalid td){background:repeating-linear-gradient(135deg,transparent 0 6px,rgba(0,0,0,.025) 6px 12px);}
 :deep(.val-neutral){font-size:13px;color:var(--text);font-feature-settings:'tnum';}
 :deep(.val-dim){color:var(--text-light);}
 :deep(.val-badge){display:inline-block;padding:3px 10px;border-radius:6px;font-size:12.5px;font-weight:700;font-feature-settings:'tnum';}

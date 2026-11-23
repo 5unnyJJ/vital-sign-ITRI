@@ -36,7 +36,7 @@
         <div class="det-metric-tabs">
           <button class="det-metric-btn" :class="{ active: detailMetrics.has('hb') }" @click="toggleMetric('hb')">❤️ 心跳</button>
           <button class="det-metric-btn" :class="{ active: detailMetrics.has('bp') }" @click="toggleMetric('bp')">🩺 血壓</button>
-          <button class="det-metric-btn" :class="{ active: detailMetrics.has('temp') }" @click="toggleMetric('temp')">🌡 體溫</button>
+          <button class="det-metric-btn" :class="{ active: detailMetrics.has('temp') }" @click="toggleMetric('temp')" title="穿戴裝置量測的皮膚表面溫度，不是額溫">🌡 膚溫</button>
           <button class="det-metric-btn" :class="{ active: detailMetrics.has('br') }" @click="toggleMetric('br')">🫁 呼吸</button>
         </div>
         <div class="det-range-tabs">
@@ -238,7 +238,7 @@ import { useDashboardStore } from '@/stores/dashboard.js'
 import { useOverviewStore } from '@/stores/overview.js'
 import { sb, TABLE_LABELS } from '@/lib/supabase.js'
 import { trendSVG, initCursorDragNodes, initAvgDragNodes } from '@/utils/chart.js'
-import { avg, filterWarmupMinutes, aggregateToMinutes } from '@/utils/math.js'
+import { avg, filterWarmupMinutes, aggregateToMinutes, dropInvalid } from '@/utils/math.js'
 import { p2, todayStr, monthStr, fmtLocalTime } from '@/utils/format.js'
 import MemberSwitcher from '@/components/MemberSwitcher.vue'
 
@@ -336,7 +336,7 @@ function buildSeries(source, mode) {
     s.push({ label: mode === 'daily' ? '收縮壓' : '收縮壓 mmHg', color: '#b85450', values: source.map(r => mode === 'daily' ? (r?.avgSbp ?? null) : (r?.sbp ?? null)) })
     s.push({ label: mode === 'daily' ? '舒張壓' : '舒張壓 mmHg', color: '#bf7a45', values: source.map(r => mode === 'daily' ? (r?.avgDbp ?? null) : (r?.dbp ?? null)) })
   }
-  if (detailMetrics.value.has('temp')) s.push({ label: mode === 'daily' ? '體溫 avg' : '體溫 °C', color: '#e07b39', values: source.map(r => mode === 'daily' ? (r?.avgTemp ?? null) : (r?.temp ?? null)) })
+  if (detailMetrics.value.has('temp')) s.push({ label: mode === 'daily' ? '膚溫 avg' : '膚溫 °C', color: '#e07b39', values: source.map(r => mode === 'daily' ? (r?.avgTemp ?? null) : (r?.temp ?? null)) })
   if (detailMetrics.value.has('br')) s.push({ label: mode === 'daily' ? '呼吸 avg' : '呼吸 rpm', color: '#6f8fcb', values: source.map(r => mode === 'daily' ? (r?.avgBr ?? null) : (r?.breath ?? null)) })
   return s
 }
@@ -353,7 +353,7 @@ function renderChart(series, labels, actionValues = null) {
   let minRange = 0
   if (series.every(s => s.label.includes('心跳'))) minRange = 60
   else if (series.every(s => s.label.includes('呼吸'))) minRange = 20
-  else if (series.every(s => s.label.includes('體溫'))) minRange = 2
+  else if (series.every(s => s.label.includes('膚溫'))) minRange = 2
   chartHtml.value = trendSVG(series, labels, { sharedCursor: true, actionValues, minRange, width: chartViewBoxWidth() }, 300)
   nextTick(() => {
     initCursorDragNodes()
@@ -396,7 +396,7 @@ async function loadDetailChart() {
         if (memberId.value !== mid) return
         detailRawData.value = rows
       }
-      const memberMinutes = filterWarmupMinutes(aggregateToMinutes(detailRawData.value))
+      const memberMinutes = dropInvalid(filterWarmupMinutes(aggregateToMinutes(detailRawData.value)))
       const dayLabel = detailRange.value === 'today' ? '今日' : currentDate.value.slice(5)
       if (!memberMinutes.length) { chartEmptyMsg.value = `${dayLabel} 尚無資料`; chartLoading.value = false; return }
       renderChart(buildSeries(memberMinutes, 'raw'), memberMinutes.map(r => r.time.slice(11, 16)), memberMinutes.map(r => r.action))
@@ -425,7 +425,7 @@ async function loadDetailChart() {
       const byDay = {}
       ;(batchData || []).forEach(r => { const d = r.date_minute.slice(0, 10); if (!byDay[d]) byDay[d] = []; byDay[d].push(r) })
       missingDays.forEach(ds => {
-        const rows = byDay[ds] || []
+        const rows = dropInvalid(byDay[ds])
         detailDailySummary.value[ds] = rows.length ? {
           avgHb: avg(rows.map(r => r.heartbeat)), avgSbp: avg(rows.map(r => r.sbp)),
           avgDbp: avg(rows.map(r => r.dbp)), avgTemp: avg(rows.map(r => r.temp)), avgBr: avg(rows.map(r => r.breath))
@@ -480,7 +480,9 @@ function renderDetailStats(rows) {
   const sorted = [...rows].sort((a, b) => String(a.date_minute).localeCompare(String(b.date_minute)))
   statsMeta.value = `${rows.length} 筆 · ${fmtLocalTime(sorted[0].date_minute)}–${fmtLocalTime(sorted[sorted.length - 1].date_minute)}`
 
-  const hb = nums(rows, 'heartbeat'), br = nums(rows, 'breath'), tp = nums(rows, 'temp')
+  // 連續監測和日視圖用同一套規則（整分合併、暖機過濾、去掉無效列）；單次量測讀原始列
+  const cm = dropInvalid(filterWarmupMinutes(aggregateToMinutes(sorted.filter(r => r.date_minute))))
+  const hb = nums(cm, 'heartbeat'), br = nums(cm, 'breath'), tp = nums(cm, 'temp')
   const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null
   const cont = [
     tile('平均心跳', '#c27f76', hb.length ? Math.round(mean(hb)) : null, 'bpm', hb.length ? '' : `${dateLabel}沒有心跳資料`, hb.length ? rangeBar(hb, 40, 140, '#c27f76') : ''),
@@ -657,13 +659,15 @@ async function syncDayData() {
 function exportCSV() {
   const data = detailRawData.value || []
   if (!data.length) { alert('此會員今日尚無資料可匯出'); return }
-  const headers = ['時間', '會員ID', '心跳(bpm)', '體溫(°C)', '呼吸(rpm)', '收縮壓(mmHg)', '舒張壓(mmHg)', '脈搏', '步數', '卡路里', '動作']
+  const headers = ['時間', '會員ID', '心跳(bpm)', '膚溫(°C)', '呼吸(rpm)', '收縮壓(mmHg)', '舒張壓(mmHg)', '脈搏', '血氧(%)', '額溫(°C)', '步數', '卡路里', '動作']
   const actionMap = { 0: '靜止', 1: '走路', 2: '走路', 3: '慢跑', 4: '慢跑', 5: '快跑', 6: '躺姿', 7: '姿勢異常' }
   const actionLabel = v => v === null || v === undefined ? '' : (actionMap[parseInt(v)] || String(v))
   const rows = data.map(r => [
     r.date_minute || '', r.member_id || '',
     r.heartbeat ?? '', r.temp !== null && r.temp !== undefined ? parseFloat(r.temp).toFixed(1) : '',
-    r.breath ?? '', r.sbp ?? '', r.dbp ?? '', r.pulse ?? '', r.step ?? '', r.calorie ?? '',
+    r.breath ?? '', r.sbp ?? '', r.dbp ?? '', r.pulse ?? '', r.spo2 ?? '',
+    r.body_temp !== null && r.body_temp !== undefined ? parseFloat(r.body_temp).toFixed(1) : '',
+    r.step ?? '', r.calorie ?? '',
     actionLabel(r.action)
   ])
   const csv = [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')

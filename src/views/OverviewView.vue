@@ -259,7 +259,7 @@
           <div class="compare-vitals">
             <div class="compare-vital-chip">❤️ 心跳 <strong>{{ item.hb ?? '--' }}</strong></div>
             <div class="compare-vital-chip">🩺 收縮壓 <strong>{{ item.sbp ?? '--' }}</strong></div>
-            <div class="compare-vital-chip">🌡 體溫 <strong>{{ item.temp ?? '--' }}</strong></div>
+            <div class="compare-vital-chip">🌡 膚溫 <strong>{{ item.temp ?? '--' }}</strong></div>
             <div class="compare-vital-chip">🫁 呼吸 <strong>{{ item.br ?? '--' }}</strong></div>
           </div>
           <div v-if="item.chartHtml" v-html="item.chartHtml" class="compare-chart"></div>
@@ -281,7 +281,7 @@ import { useOverviewStore } from '@/stores/overview.js'
 import { useDashboardStore } from '@/stores/dashboard.js'
 import { sb, TABLE_LABELS, RPC_TABLE_MAP } from '@/lib/supabase.js'
 import { todayStr, fmtLocalDateTime, fmtLocalTime } from '@/utils/format.js'
-import { avg, anomalyLevel } from '@/utils/math.js'
+import { avg, anomalyLevel, isInvalidRow, dropInvalid } from '@/utils/math.js'
 import { loadScanCache, saveScanCache } from '@/utils/cache.js'
 import { trendSVG } from '@/utils/chart.js'
 
@@ -671,7 +671,7 @@ async function openCompareModal() {
         .lte('date_minute', today + 'T23:59:59.999')
         .order('date_minute', { ascending: true })
         .limit(200)
-      const rows = data || []
+      const rows = dropInvalid(data)
       const hb = rows.length ? avg(rows.map(r => r.heartbeat)) : null
       const sbp = rows.length ? avg(rows.map(r => r.sbp)) : null
       const temp = rows.length ? avg(rows.map(r => r.temp)) : null
@@ -726,6 +726,10 @@ function stubCompare() {
    資料庫函式本身沒有改動。 */
 const VITAL_KEYS = ['heartbeat', 'temp', 'breath', 'sbp', 'dbp']
 async function fillBlankLatest(table, allGroups, todayGroupsMap, todayStart) {
+  // 最新一列若沒心跳也沒單次量測（接觸不良、殘留綁定重連），它的膚溫／呼吸不當正式數值，
+  // 清掉後跟全空列一樣，改用有心跳的列來補
+  const clearInvalid = r => { if (r && isInvalidRow(r)) { r.temp = null; r.breath = null } }
+  Object.keys(allGroups).forEach(mid => { clearInvalid(allGroups[mid]?.[0]); clearInvalid(todayGroupsMap[mid]?.[0]) })
   const blank = Object.keys(allGroups).filter(mid => {
     const r = allGroups[mid]?.[0]
     return r?.date_minute && ['heartbeat', 'temp', 'breath'].every(k => r[k] === null || r[k] === undefined)
@@ -742,11 +746,12 @@ async function fillBlankLatest(table, allGroups, todayGroupsMap, todayStart) {
         // 各欄位分開找最近一筆有值的：同一列常常只有部分欄位有值
         const src = {}
         await Promise.all(['heartbeat', 'temp', 'breath', 'sbp'].map(async k => {
-          const q = sb.from(table).select(k === 'sbp' ? 'sbp,dbp' : k)
+          let q = sb.from(table).select(k === 'sbp' ? 'sbp,dbp' : k)
             .eq('member_id', mid).not(k, 'is', null)
             .gte('date_minute', dayStart)
-            .order('date_minute', { ascending: false }).limit(1)
-          const { data } = await q
+          // 膚溫、呼吸只取同一列有心跳的值
+          if (k === 'temp' || k === 'breath') q = q.not('heartbeat', 'is', null)
+          const { data } = await q.order('date_minute', { ascending: false }).limit(1)
           if (data?.[0]) Object.assign(src, data[0])
         }))
         const fill = row => VITAL_KEYS.forEach(k => { if ((row[k] === null || row[k] === undefined) && src[k] !== undefined) row[k] = src[k] })

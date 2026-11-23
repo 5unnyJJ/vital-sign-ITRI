@@ -7,6 +7,7 @@
         <div>
           <div class="st-title">生理統計分析</div>
           <div class="st-subtitle">VitaLily · {{ tableLabel }}<template v-if="memberId"> · {{ memberId }}</template></div>
+          <div v-if="exporting === 'page'" class="st-export-caption st-export-caption-page">會員 <b>{{ memberId }}</b>　{{ selDate }}　{{ rangeLabel }}</div>
         </div>
         <div class="st-head-actions no-export">
           <button type="button" class="st-dl-main" :disabled="!hasData" @click="exportPng('page')">
@@ -21,7 +22,8 @@
       </div>
 
       <!-- 工具列 -->
-      <div class="st-toolbar">
+      <!-- 操作用的控制項不截進整頁圖，改在頁首補一行會員與日期 -->
+      <div class="st-toolbar no-export">
         <div class="st-tb-group">
           <span class="st-tb-label">分析區間</span>
           <div class="st-seg">
@@ -499,8 +501,8 @@ function save(href, name) {
 async function exportPng(key) {
   const node = { page: pageEl, dist: cardDist, heat: cardHeat, bars: cardBars }[key].value
   if (!node) return
-  // 單張卡片截圖時補上會員與日期，傳出去才看得出是誰、哪一天
-  exporting.value = key === 'page' ? '' : key
+  // 截圖時補上會員與日期，傳出去才看得出是誰、哪一天
+  exporting.value = key
   await nextTick()
   try {
     const url = await toPng(node, {
@@ -675,6 +677,7 @@ watch(memberId, () => nextTick(measureBars))
 .st-card-foot{padding:0 22px 18px;font-size:12px;color:var(--text-dim);line-height:1.7}
 .st-export-caption{padding:14px 22px 0;font-size:12px;color:var(--text-dim)}
 .st-export-caption b{color:var(--text);font-weight:700}
+.st-export-caption-page{padding:6px 0 0;font-size:13px}
 
 .st-donuts{display:grid;grid-template-columns:1fr 1fr;padding:22px 0}
 .st-donut-block{padding:4px 22px;display:flex;flex-direction:column;gap:14px}

@@ -4,8 +4,8 @@
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
       <span class="num">{{ neighbor(-1) }}</span>
     </button>
-    <button type="button" class="ms-cur" @click="toggle" aria-haspopup="listbox" :aria-expanded="open">
-      <span class="ms-cur-label">切換會員</span>
+    <button type="button" class="ms-cur" @click="toggle" title="切換會員" aria-label="切換會員" aria-haspopup="listbox" :aria-expanded="open">
+      <b class="ms-cur-id num">{{ modelValue || '選擇會員' }}</b>
       <small class="num" v-if="pos >= 0">{{ pos + 1 }} / {{ list.length }}</small>
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><polyline points="6 9 12 15 18 9"/></svg>
     </button>
@@ -159,6 +159,7 @@ onUnmounted(() => {
 .ms-cur{height:38px;border:0;border-left:1px solid var(--border-light);border-right:1px solid var(--border-light);background:none;font-size:13px;color:var(--text);padding:0 12px;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .ms-cur:hover{background:var(--mint-xlight)}
 .ms-cur small{color:var(--text-dim)}
+.ms-cur-id{font-weight:700;font-size:14px}
 .num{font-variant-numeric:tabular-nums}
 .ms-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:60;width:300px;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 32px rgba(40,70,55,.14);padding:10px}
 .ms-q{width:100%;height:36px;border:1.5px solid var(--border);border-radius:8px;padding:0 10px;font:inherit;font-size:14px;color:var(--text);outline:none}

@@ -1,7 +1,7 @@
 import { todayStr } from './format.js'
 
 const SCAN_CACHE_TTL    = 90*1000;       // 90 秒，與 day view 對齊；原本 5 分鐘會讓「最後上傳」遲遲不更新
-const SCAN_CACHE_VERSION= 5; // bumped: today-mode 只留今日資料、時間戳含年月日 (v5)
+const SCAN_CACHE_VERSION= 6; // bumped: 無效列（沒心跳也沒單次量測）的膚溫不再顯示在卡片上 (v6)
 const DAY_CACHE_TTL_NOW = 90*1000;       // 今日：90 秒 SWR
 const DAY_CACHE_TTL_OLD = 24*3600*1000;  // 歷史：24 小時
 const ANNOT_CACHE_TTL   = 2*60*1000;     // 護理備註：2 分鐘
