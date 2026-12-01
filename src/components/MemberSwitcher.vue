@@ -38,28 +38,21 @@
 <script setup>
 import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useNavStore } from '@/stores/nav.js'
-import { useAuthStore } from '@/stores/auth.js'
 import { useOverviewStore } from '@/stores/overview.js'
-import { sb } from '@/lib/supabase.js'
 import { fmtLocalTime } from '@/utils/format.js'
+import { rosterIds, todayRosterIds, ensureRoster as fetchRoster } from '@/utils/roster.js'
 
 /* 詳情頁、統計頁共用。清單沿用總覽已載入的資料；直接重新整理進來時才自己補抓名冊。 */
 const props = defineProps({ modelValue: { type: String, default: '' } })
 const emit = defineEmits(['change'])
 
 const navStore = useNavStore()
-const authStore = useAuthStore()
 const overviewStore = useOverviewStore()
 
 const LIVE_MIN = 5   // 與日視圖「最後上傳」的新鮮度門檻一致
-const sortIds = ids => [...ids].sort((a, b) => String(a).localeCompare(String(b), 'zh-Hant', { numeric: true }))
 
-const todayIds = computed(() => sortIds(Object.keys(overviewStore.overviewTodayData || {})))
-const allIds = computed(() => {
-  const t = navStore.currentTable
-  const ids = authStore.memberIdsByTable[t]?.length ? authStore.memberIdsByTable[t] : Object.keys(overviewStore.overviewAllData || {})
-  return sortIds(ids.length ? ids : (props.modelValue ? [props.modelValue] : []))
-})
+const todayIds = computed(() => todayRosterIds())
+const allIds = computed(() => rosterIds(navStore.currentTable, props.modelValue))
 const scope = ref(todayIds.value.includes(props.modelValue) ? 'today' : 'all')
 const list = computed(() => {
   const L = scope.value === 'today' ? todayIds.value : allIds.value
@@ -121,21 +114,8 @@ function onDocKey(e) {
 const loadingList = ref(false)
 async function ensureRoster() {
   const t = navStore.currentTable
-  if (!t || authStore.memberIdsByTable[t]?.length) return
   loadingList.value = true
-  try {
-    let org = authStore.orgByTable[t]
-    if (!org) {
-      const { data } = await sb.from('organizations').select('id,org_code,org_name,table_name').eq('table_name', t).limit(1)
-      org = data?.[0]
-    }
-    if (org) {
-      const { data } = await sb.from('users').select('member_id').eq('org_id', org.id)
-      const ids = [...new Set((data || []).map(r => String(r.member_id || '').trim()).filter(Boolean))]
-      if (ids.length) authStore.memberIdsByTable[t] = ids
-    }
-  } catch { /* 名冊抓不到時仍可用目前會員，不擋畫面 */ }
-  finally { loadingList.value = false }
+  try { await fetchRoster(t) } finally { loadingList.value = false }
 }
 
 onMounted(() => {

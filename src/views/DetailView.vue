@@ -22,11 +22,11 @@
         </svg>
         {{ syncing ? '同步中' : '同步資料' }}
       </button>
-      <button class="btn-export" @click="exportCSV">
+      <button class="btn-export" @click="exportOpen = true">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
         </svg>
-        匯出 CSV
+        匯出資料
       </button>
     </div>
 
@@ -87,10 +87,10 @@
         <span class="det-action-label">生理統計分析</span>
         <span class="det-action-sub">區間占比、24 小時分布、動作姿態</span>
       </button>
-      <button class="det-action-btn" @click="exportCSV">
+      <button class="det-action-btn" @click="exportOpen = true">
         <span class="det-action-icon">📋</span>
         <span class="det-action-label">匯出資料</span>
-        <span class="det-action-sub">下載 CSV 檔案</span>
+        <span class="det-action-sub">選會員與期間，下載 CSV</span>
       </button>
     </div>
 
@@ -150,6 +150,12 @@
       </div>
     </div>
   </div>
+
+  <!-- 匯出生理數據：多選會員、選期間、合併或個別（ZIP） -->
+  <ExportDialog v-if="exportOpen"
+    :table="navStore.currentTable" :table-label="tableLabel"
+    :current-member="memberId" :current-date="currentDate"
+    @close="exportOpen = false" />
 
   <!-- 醫護回報 新增／編輯 Modal -->
   <div v-if="annotModalOpen" class="annot-overlay" @click.self="closeAnnotModal">
@@ -241,6 +247,7 @@ import { trendSVG, initCursorDragNodes, initAvgDragNodes } from '@/utils/chart.j
 import { avg, filterWarmupMinutes, aggregateToMinutes, dropInvalid } from '@/utils/math.js'
 import { p2, todayStr, monthStr, fmtLocalTime } from '@/utils/format.js'
 import MemberSwitcher from '@/components/MemberSwitcher.vue'
+import ExportDialog from '@/components/ExportDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -292,6 +299,7 @@ const statsHead = ref('今日數值摘要')
 const statsHtml = ref('')
 
 const syncing = ref(false)
+const exportOpen = ref(false)
 
 // Annotations
 const annotations = ref([])
@@ -655,29 +663,6 @@ async function syncDayData() {
   } finally {
     syncing.value = false
   }
-}
-
-function exportCSV() {
-  const data = detailRawData.value || []
-  if (!data.length) { alert('此會員今日尚無資料可匯出'); return }
-  const headers = ['時間', '會員ID', '心跳(bpm)', '膚溫(°C)', '呼吸(rpm)', '收縮壓(mmHg)', '舒張壓(mmHg)', '脈搏', '血氧(%)', '額溫(°C)', '步數', '卡路里', '動作']
-  const actionMap = { 0: '靜止', 1: '走路', 2: '走路', 3: '慢跑', 4: '慢跑', 5: '快跑', 6: '躺姿', 7: '姿勢異常' }
-  const actionLabel = v => v === null || v === undefined ? '' : (actionMap[parseInt(v)] || String(v))
-  const rows = data.map(r => [
-    r.date_minute || '', r.member_id || '',
-    r.heartbeat ?? '', r.temp !== null && r.temp !== undefined ? parseFloat(r.temp).toFixed(1) : '',
-    r.breath ?? '', r.sbp ?? '', r.dbp ?? '', r.pulse ?? '', r.spo2 ?? '',
-    r.body_temp !== null && r.body_temp !== undefined ? parseFloat(r.body_temp).toFixed(1) : '',
-    r.step ?? '', r.calorie ?? '',
-    actionLabel(r.action)
-  ])
-  const csv = [headers, ...rows].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
-  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url; a.download = `health_${memberId.value}_${todayStr()}.csv`
-  document.body.appendChild(a); a.click(); document.body.removeChild(a)
-  URL.revokeObjectURL(url)
 }
 
 function goToDayView() {
